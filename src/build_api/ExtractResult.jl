@@ -18,6 +18,9 @@ struct ExtractResult
     # Treehash that represents the packaged log files for the given config
     log_artifact::Union{Nothing,SHA1Hash}
 
+    # Treehashes of the components that were split out of `artifact`, by name
+    components::Dict{String,SHA1Hash}
+
     # The audit result.  It can be nothing if this is a failed or cached build
     audit_result::Union{Nothing,AuditResult}
 
@@ -39,13 +42,15 @@ struct ExtractResult
                            audit_result::Union{Nothing,AuditResult},
                            jll_lib_products::Vector{<:AbstractJLLProduct},
                            runtime_requirements::Union{Nothing,RuntimeRequirements},
-                           extract_log::String)
+                           extract_log::String;
+                           components::Dict{String,SHA1Hash} = Dict{String,SHA1Hash}())
         return new(
             config,
             status,
             exception,
             artifact !== nothing ? SHA1Hash(artifact) : nothing,
             log_artifact !== nothing ? SHA1Hash(log_artifact) : nothing,
+            components,
             audit_result,
             jll_lib_products,
             runtime_requirements,
@@ -55,7 +60,8 @@ struct ExtractResult
 end
 AbstractBuildMeta(result::ExtractResult) = AbstractBuildMeta(result.config)
 
-function ExtractResult_cached(config::ExtractConfig, artifact::Union{Base.SHA1,SHA1Hash}, log_artifact::Union{Base.SHA1,SHA1Hash}, jll_lib_products::Vector{<:AbstractJLLProduct}, runtime_requirements::RuntimeRequirements)
+function ExtractResult_cached(config::ExtractConfig, artifact::Union{Base.SHA1,SHA1Hash}, log_artifact::Union{Base.SHA1,SHA1Hash}, jll_lib_products::Vector{<:AbstractJLLProduct}, runtime_requirements::RuntimeRequirements;
+                              components::Dict{String,SHA1Hash} = Dict{String,SHA1Hash}())
     build_config = config.build.config
     extract_log = joinpath(artifact_path(build_config.meta.universe, log_artifact), "$(build_config.src_name)-extract.log")
     return ExtractResult(
@@ -67,7 +73,8 @@ function ExtractResult_cached(config::ExtractConfig, artifact::Union{Base.SHA1,S
         nothing,
         jll_lib_products,
         runtime_requirements,
-        String(read(extract_log)),
+        String(read(extract_log));
+        components,
     )
 end
 
@@ -130,12 +137,25 @@ If in a large multi-stage build you want to use some smaller JLL that is built
 as a part of the larger build, you should generally use
 `JLLSource(::PackageResult)` instead once the smaller piece has been packaged.
 This works because all packaged JLLs are registered into the same universe.
+
+The source includes any components that were split out of the extraction.
 """
 function ExtractResultSource(result::ExtractResult, target::String = "")
-    return DirectorySource(
-        artifact_path(result);
-        target,
-    )
+    path = artifact_path(result)
+    if !isempty(result.components)
+        universe = AbstractBuildMeta(result).universe
+        trees = [path; [artifact_path(universe, hash) for hash in values(result.components)]]
+        # Put the components back together with the main artifact
+        merged_hash = in_universe(universe) do env
+            Pkg.Artifacts.create_artifact() do dir
+                for tree in trees
+                    BinaryBuilderSources.cptree(tree, dir, false)
+                end
+            end
+        end
+        path = artifact_path(universe, merged_hash)
+    end
+    return DirectorySource(path; target)
 end
 
 """
