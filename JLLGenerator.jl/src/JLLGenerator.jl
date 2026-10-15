@@ -211,15 +211,24 @@ end
     path::String
     deps::Vector{JLLLibraryDep}
     system_deps::Vector{String}
+    # Name of the auxiliary artifact holding this library, or `nothing` for the main one
+    component::Union{Nothing,String}
 
     function JLLStaticLibraryProduct(varname, path;
                                      deps = JLLLibraryDep[],
-                                     system_deps = String[])
+                                     system_deps = String[],
+                                     component = nothing)
         return new(Symbol(varname), String(path),
                    empty_convert(JLLLibraryDep, deps),
-                   empty_convert(String, String[string(d) for d in system_deps]))
+                   empty_convert(String, String[string(d) for d in system_deps]),
+                   component === nothing ? nothing : String(component))
     end
 end
+
+# The auxiliary artifact holding a product, or `nothing` for the main one.  LazyJLLWrappers
+# looks for everything but static libraries in the main one.
+component_name(p::AbstractJLLProduct) = nothing
+component_name(p::JLLStaticLibraryProduct) = p.component
 
 function generate_toml_dict(sp::JLLStaticLibraryProduct)
     d = Dict(
@@ -230,6 +239,9 @@ function generate_toml_dict(sp::JLLStaticLibraryProduct)
         "deps" => generate_toml_dict.(sp.deps),
         "system_deps" => sp.system_deps,
     )
+    if sp.component !== nothing
+        d["component"] = sp.component
+    end
     return d
 end
 function parse_toml_dict(::Type{JLLStaticLibraryProduct}, d)
@@ -242,6 +254,7 @@ function parse_toml_dict(::Type{JLLStaticLibraryProduct}, d)
         d["path"];
         deps = [parse_toml_dict(JLLLibraryDep, dep) for dep in get(d, "deps", String[])],
         system_deps = String[string(sd) for sd in get(d, "system_deps", String[])],
+        component = get(d, "component", nothing),
     )
 end
 
@@ -608,6 +621,14 @@ easier for non-BinaryBuilder2 users to make use of this package if needed.
         for p in exported, alias in exported_aliases(p)
             if count(op -> alias ∈ exported_names(op), exported) > 1
                 throw(ArgumentError("Alias '$(alias)' of '$(p.varname)' is also the name of another product for platform '$(triplet(platform))'!"))
+            end
+        end
+
+        # A product may only live in an auxiliary artifact that exists
+        for p in products
+            component = component_name(p)
+            if component !== nothing && component ∉ keys(auxiliary_artifacts)
+                throw(ArgumentError("Product '$(p.varname)' is in auxiliary artifact '$(component)', but no such artifact exists for platform '$(triplet(platform))'!"))
             end
         end
 
