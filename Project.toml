@@ -1,6 +1,6 @@
 name = "BinaryBuilder2"
 uuid = "12aac903-9f7c-5d81-afc2-d9565ea332af"
-version = "1.4.5"
+version = "1.4.6"
 authors = ["Elliot Saba <staticfloat@gmail.com>"]
 
 [workspace]
@@ -77,7 +77,7 @@ BinaryBuilderSources = "0.3.6"
 BinaryBuilderToolchains = "0.5.1"
 Ccache_jll = "4.9.1"
 ChromeTracing = "1.0"
-Git = "1.5.0"
+Git = "1.6"
 HistoricalStdlibVersions = "2"
 Infiltrator = "1.9.2"
 JLLGenerator = "0.6"
