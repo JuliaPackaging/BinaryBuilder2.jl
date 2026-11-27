@@ -1107,14 +1107,6 @@ function clang_wrappers(toolchain::CToolchain, dir::String)
                 # Like GNU ld, accept version scripts that name symbols the link doesn't define
                 push!(lld_flags, "-Wl,--undefined-version")
             end
-            if Sys.iswindows(p) && arch(p) == "i686" && get_cxx_runtime(toolchain) == :libstdcxx
-                # libstdc++'s `<iostream>` references `_ZSt21ios_base_library_initv` from
-                # inline assembly, which misses the leading underscore that i686 Windows
-                # adds to C symbols.  GNU ld ignores the unused reference; lld needs it
-                # pointed at the real `__ZSt21ios_base_library_initv`.  GCC 14.3 fixes this
-                # (PR116159); see the `libstdcxx_jll` pin in `JLLPins.jl`.
-                append!(lld_flags, ["-Xlinker", "/alternatename:_ZSt21ios_base_library_initv=__ZSt21ios_base_library_initv"])
-            end
             no_user_linker = [!flag"-fuse-ld=.*"r, !flag"--ld-path=.*"r]
             if get_linker(toolchain) == :lld
                 flagmatch(io, no_user_linker) do io
