@@ -31,6 +31,7 @@ testsuite = Dict{String,Expr}(
     "CToolchain/unwind_tables" => include_test("CToolchain/unwind_tables.jl"),
     "CToolchain/macos_strip" => include_test("CToolchain/macos_strip.jl"),
     "CToolchain/macos_as" => include_test("CToolchain/macos_as.jl"),
+    "CToolchain/macos_sdk" => include_test("CToolchain/macos_sdk.jl"),
     "CMakeToolchain/basic" => include_test("CMakeToolchain/basic.jl"),
     "CMakeToolchain/search_paths" => include_test("CMakeToolchain/search_paths.jl"),
 )

@@ -129,7 +129,7 @@ end
 function binutils_wrappers(toolchain::BinutilsToolchain, dir::String)
     p = toolchain.platform.target
     toolchain_prefix = "\$(dirname \"\${WRAPPER_DIR}\")/$(get_simple_vendor(toolchain.vendor))"
-    gcc_triplet = toolchain.vendor == :gcc_bootstrap ? gcc_target_triplet(p) : toolchain_jll_triplet(p)
+    gcc_triplet = (toolchain.vendor == :gcc_bootstrap && !Sys.isapple(p)) ? gcc_target_triplet(p) : toolchain_jll_triplet(p)
 
     # Clang toolchains use `llvm-ar`, `llvm-ranlib` and `llvm-nm`, which read the LLVM
     # bitcode that `clang -flto` emits: GNU `ar` and `ranlib` leave bitcode members out of
@@ -162,6 +162,35 @@ function binutils_wrappers(toolchain::BinutilsToolchain, dir::String)
     end
 
     function _ld_wrapper(io)
+        if Sys.isapple(p)
+            # `ld64` records an SDK version in `LC_BUILD_VERSION` (or `LC_VERSION_MIN_MACOSX`).
+            # Given none it records the Darwin version of its own target triplet (e.g. 20.0),
+            # which dyld treats as a newer SDK than any it enforces checks for, and a GCC
+            # configured for `ld64` >= 609 passes `-platform_version macos <min> 0.0`.
+            # Record the deployment target in both cases, as clang does.
+            deployment_target = macos_version(macos_target_kernel_version(p))
+            println(io, """
+            HAVE_SDK_VERSION=0
+            for ((i=0; i<\${#ARGS[@]}; ++i)); do
+                case "\${ARGS[i]}" in
+                    -platform_version)
+                        if [[ "\${ARGS[i+3]}" =~ ^0(\\.0)*\$ ]]; then
+                            ARGS[i+3]="$(deployment_target)"
+                        fi
+                        HAVE_SDK_VERSION=1
+                        ;;
+                    -sdk_version)
+                        HAVE_SDK_VERSION=1
+                        ;;
+                esac
+            done
+            # `ld -v` on its own prints the version, but links when given further flags
+            if [[ "\${HAVE_SDK_VERSION}" == "0" && "\${ARGS[*]}" != "-v" ]]; then
+                PRE_FLAGS+=( "-sdk_version" "$(deployment_target)" )
+            fi
+            """)
+        end
+
         if Sys.iswindows(p)
             _warn_nondeterministic_definition(io, "uses the '--insert-timestamp' flag which embeds timestamps")
 
@@ -395,6 +424,17 @@ function binutils_wrappers(toolchain::BinutilsToolchain, dir::String)
     if Sys.isapple(p)
         # dsymutil is just called `dsymutil`
         make_tool_wrappers(toolchain, dir, "dsymutil", "dsymutil"; toolchain_prefix)
+
+        # GCC runs `$(gcc_triplet)-{as,ld,dsymutil}` from `PATH`.  That triplet names the
+        # SDK's Darwin version rather than the target's, so provide our wrappers under it too.
+        for (tool, tool_target, wrapper) in (("as", "$(gcc_triplet)-as", _as_wrapper),
+                                             ("ld", "$(gcc_triplet)-ld", _ld_wrapper),
+                                             ("dsymutil", "dsymutil", identity))
+            jll_tool_wrapper = joinpath(dir, "$(gcc_triplet)-$(tool)")
+            if !isfile(jll_tool_wrapper)
+                compiler_wrapper(wrapper, jll_tool_wrapper, "$(toolchain_prefix)/bin/$(tool_target)")
+            end
+        end
     end
 
     # dlltool needs some determinism fixes as well
@@ -509,10 +549,11 @@ function supported_platforms(::Type{BinutilsToolchain}; experimental::Bool = fal
         Platform("x86_64", "windows"),
         Platform("i686", "windows"),
 
-        # These os version numbers come from the currently-default macOSSDK_jll and FreeBSDSysroot_jll versions
-        Platform("x86_64", "macos"; os_version=string(macos_kernel_version("11.1"))),
-        Platform("aarch64", "macos"; os_version=string(macos_kernel_version("11.1"))),
+        # macOS `os_version`s are the default deployment targets
+        Platform("x86_64", "macos"; os_version=string(default_macos_kernel_version("x86_64").major)),
+        Platform("aarch64", "macos"; os_version=string(default_macos_kernel_version("aarch64").major)),
 
+        # These os version numbers come from the currently-default FreeBSDSysroot_jll version
         Platform("x86_64", "freebsd"; os_version="14.1"),
         Platform("aarch64", "freebsd"; os_version="14.1"),
     ]

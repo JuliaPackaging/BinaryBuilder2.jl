@@ -12,6 +12,8 @@ const htt_toolchain = HostToolsToolchain(BBHostPlatform())
 
 # Minimum OS version recorded in the (single-arch) Mach-O file at `path`
 macho_minos(path::String) = readmeta(ohs -> min_os_version(only(ohs)), path)
+# SDK version recorded in the (single-arch) Mach-O file at `path`
+macho_sdk(path::String) = readmeta(ohs -> sdk_version(only(ohs)), path)
 
 function capture_output(cmd)
     output = Pipe()

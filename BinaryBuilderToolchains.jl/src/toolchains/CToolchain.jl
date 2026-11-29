@@ -340,6 +340,14 @@ function jll_source_selection(vendor::Symbol, platform::CrossPlatform,
     # Collect our JLLSource objects for all of our compiler pieces:
     deps = JLLSource[]
 
+    # The macOS toolchain JLLs exist only for the SDK's `os_version` and serve every
+    # deployment target up to it (see `macos_sdk_platform()`).  This throws for
+    # deployment targets newer than the SDK.
+    if Sys.isapple(platform.target)
+        macos_target_kernel_version(platform.target)
+        platform = macos_sdk_platform(platform)
+    end
+
     # The sysroots and runtime libraries below are installed for `platform.target`.  The
     # C++ runtimes handle user data, so a target with a strict tag (see
     # `BinaryBuilderSources.strict_tags`, e.g. `x86_64-linux-gnu-sanitize+memory`) needs
@@ -371,21 +379,13 @@ function jll_source_selection(vendor::Symbol, platform::CrossPlatform,
             target=sysroot_path,
         )]
     elseif os(platform.target) == "macos"
-        # The SDK serves every deployment target up to its own version, so it is
-        # installed for `macos_sdk_platform()` rather than for the target's `os_version`.
-        macos_sdk_jll = JLLSource(
+        libc_jlls = [JLLSource(
             "macOSSDK_jll",
-            macos_sdk_platform(platform.target);
+            platform.target;
             uuid=Base.UUID("52f8e75f-aed1-5264-b4c9-b8da5a6d5365"),
             version=v"11.1.1",
             target=sysroot_path,
-        )
-        if macos_version(platform.target) !== nothing
-            if VersionNumber(macos_version(platform.target)) > macos_sdk_jll.package.version
-                throw(ArgumentError("We need to upgrade our macOSSDK_jll to support such a new version: $(triplet(platform.target))"))
-            end
-        end
-        libc_jlls = [macos_sdk_jll]
+        )]
     elseif os(platform.target) == "windows"
         libc_jlls = [JLLSource(
             "Mingw_jll",
@@ -437,13 +437,12 @@ function jll_source_selection(vendor::Symbol, platform::CrossPlatform,
 
     # The x86_64-linux-gnu build also carries the MemorySanitizer runtime, which
     # sanitize+memory targets link against.
-    # On macOS, LLVMCompilerRT_jll exists only for the SDK's darwin 20.  Its x86_64 runtimes
-    # are built for macOS 10.7, and aarch64 macOS starts at darwin 20, so that build serves
-    # every deployment target.
+    # On macOS, LLVMCompilerRT_jll's x86_64 runtimes are built for macOS 10.7, and aarch64
+    # macOS starts at darwin 20, so its build serves every deployment target.
     compiler_rt_libs = [
         JLLSource(
             "LLVMCompilerRT_jll",
-            Sys.isapple(platform.target) ? macos_sdk_platform(platform.target) : platform.target;
+            platform.target;
             uuid=Base.UUID("4e17d02c-6bf5-513e-be62-445f41c75a11"),
             repo=Pkg.Types.GitRepo(
                 rev=pinned_rev("LLVMCompilerRT_jll", "bb2/GCCBootstrap-x86_64-linux-gnu"),
@@ -588,7 +587,7 @@ function jll_source_selection(vendor::Symbol, platform::CrossPlatform,
         append!(deps, [
             JLLSource(
                 "GCC_jll",
-                Sys.isapple(platform.target) ? macos_sdk_platform(platform) : platform;
+                platform;
                 uuid=Base.UUID("ec15993a-68c6-5861-8652-ef539d7ffb0b"),
                 repo=Pkg.Types.GitRepo(
                     rev=pinned_rev("GCC_jll", "bb2/GCCBootstrap-x86_64-linux-gnu"),
@@ -910,11 +909,10 @@ end
 """
     add_macos_flags(io, toolchain)
 
-This adds `-mmacosx-version-min` and (for GCC) `-Wl,-sdk_version` flags for the
-macOS version given by `macos_target_kernel_version()`, i.e. the target's
-`os_version` tag or the per-architecture default deployment target if the
-triplet has no such tag.  This method also adds some compiler-flag-based
-workarounds for GCC brokenness.
+This adds `-mmacosx-version-min` flags for the macOS version given by
+`macos_target_kernel_version()`, i.e. the target's `os_version` tag or the
+per-architecture default deployment target if the triplet has no such tag.
+This method also adds some compiler-flag-based workarounds for GCC brokenness.
 """
 function add_macos_flags(io, toolchain)
     if Sys.isapple(toolchain.platform.target)
@@ -938,12 +936,6 @@ function add_macos_flags(io, toolchain)
             # When we use `install_name_tool` to alter dylib IDs and whatnot, we need
             # to have extra space in the MachO headers so we can expand names, if necessary.
             append_flags(io, :POST, "-Wl,-headerpad_max_install_names")
-
-            if get_simple_vendor(toolchain) == "gcc"
-                # Record the SDK version in GCC links; clang links pass it with
-                # `-platform_version` (see `clang_wrappers()`).
-                append_flags(io, :PRE, "-Wl,-sdk_version,$(macos_ver)")
-            end
         end
     end
 end
@@ -1018,7 +1010,7 @@ function gcc_wrappers(toolchain::CToolchain, dir::String)
     end
 
     # gcc, g++
-    gcc_triplet = get_vendor(toolchain) == :gcc_bootstrap ? gcc_target_triplet(p) : toolchain_jll_triplet(p)
+    gcc_triplet = (get_vendor(toolchain) == :gcc_bootstrap && !Sys.isapple(p)) ? gcc_target_triplet(p) : toolchain_jll_triplet(p)
     make_tool_wrappers(toolchain, dir, "gcc", "$(gcc_triplet)-gcc"; wrapper=_gcc_wrapper, toolchain_prefix)
     make_tool_wrappers(toolchain, dir, "g++", "$(gcc_triplet)-g++"; wrapper=_gcc_wrapper, toolchain_prefix)
 

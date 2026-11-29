@@ -24,14 +24,27 @@ Return the Darwin kernel version that a toolchain targeting the macOS
 `default_macos_kernel_version(arch(platform))`.  The platform itself is not
 modified, so untagged platforms keep their triplet (and the cache keys and
 artifact names derived from it); the deployment target chosen here is what
-gets recorded as `os_version` when the build is packaged.
+gets recorded as `os_version` when the build is packaged.  Throws an
+`ArgumentError` if the deployment target is newer than the macOS SDK the
+toolchains link against.
 """
 function macos_target_kernel_version(platform::AbstractPlatform)
     if os(platform) != "macos"
         throw(ArgumentError("Not a macOS platform: $(triplet(platform))"))
     end
-    return something(os_version(platform), default_macos_kernel_version(arch(platform)))
+    kernel_version = something(os_version(platform), default_macos_kernel_version(arch(platform)))
+    sdk_kernel_version = macos_kernel_version(macos_sdk_version)
+    if kernel_version.major > sdk_kernel_version
+        throw(ArgumentError(string(
+            "Deployment target darwin$(kernel_version.major) of $(triplet(platform)) is newer ",
+            "than the macOS $(macos_sdk_version) SDK (darwin$(sdk_kernel_version)) we link against",
+        )))
+    end
+    return kernel_version
 end
+
+# The macOS version of the SDK in our `macOSSDK_jll`.  Update it with `macOSSDK_jll`.
+const macos_sdk_version = "11.1"
 
 """
     macos_sdk_platform(platform::AbstractPlatform)
@@ -50,7 +63,7 @@ function macos_sdk_platform(platform::AbstractPlatform)
         throw(ArgumentError("Not a macOS platform: $(triplet(platform))"))
     end
     sdk_platform = deepcopy(platform)
-    sdk_platform["os_version"] = string(VersionNumber(macos_kernel_version("11.1")))
+    sdk_platform["os_version"] = string(VersionNumber(macos_kernel_version(macos_sdk_version)))
     return sdk_platform
 end
 macos_sdk_platform(platform::CrossPlatform) = CrossPlatform(platform.host, macos_sdk_platform(platform.target))

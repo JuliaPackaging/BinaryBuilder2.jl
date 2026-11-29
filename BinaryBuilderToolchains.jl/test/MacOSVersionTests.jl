@@ -20,6 +20,9 @@ using BinaryBuilderSources: JLLSource
         @test default_macos_kernel_version("aarch64") == v"20"
         @test_throws ArgumentError default_macos_kernel_version("armv7l")
         @test_throws ArgumentError macos_target_kernel_version(Platform("x86_64", "linux"))
+        # Deployment targets newer than the SDK are rejected
+        @test_throws ArgumentError macos_target_kernel_version(Platform("aarch64", "macos"; os_version="21"))
+        @test_throws ArgumentError toolchain_env(BinutilsToolchain(CrossPlatform(host => Platform("aarch64", "macos"; os_version="21")), :clang), "/prefix")
         for (target, kver, _) in cases
             @test macos_target_kernel_version(target) == kver
         end
@@ -66,7 +69,13 @@ using BinaryBuilderSources: JLLSource
                 @test occursin("CCTOOLS_CLANG_AS_EXECUTABLE='$(triplet(target))-clang-as'", as_wrapper)
                 @test isfile(joinpath(dir, "$(triplet(target))-clang-as"))
                 @test occursin("--target=$(triplet(target))", read(joinpath(dir, "$(triplet(target))-clang-as"), String))
-                @test occursin("/bin/$(jll_triplet)-ld", read(joinpath(dir, "$(triplet(target))-ld"), String))
+                ld_wrapper = read(joinpath(dir, "$(triplet(target))-ld"), String)
+                @test occursin("/bin/$(jll_triplet)-ld", ld_wrapper)
+                @test occursin("PRE_FLAGS+=( \"-sdk_version\" \"$(mver)\" )", ld_wrapper)
+                # GCC finds the `as`, `ld` and `dsymutil` wrappers under the toolchain JLLs' triplet
+                @test occursin("PRE_FLAGS+=( \"-sdk_version\" \"$(mver)\" )", read(joinpath(dir, "$(jll_triplet)-ld"), String))
+                @test occursin("-mmacosx-version-min=$(mver)", read(joinpath(dir, "$(jll_triplet)-as"), String))
+                @test occursin("/bin/dsymutil", read(joinpath(dir, "$(jll_triplet)-dsymutil"), String))
             end
 
             # Binutils exports the deployment target
@@ -79,8 +88,7 @@ using BinaryBuilderSources: JLLSource
                 add_macos_flags(io, toolchain)
                 flags = String(take!(io))
                 @test occursin("-mmacosx-version-min=$(mver)", flags)
-                # clang links pass the SDK version with `-platform_version` instead
-                @test occursin("-Wl,-sdk_version,$(mver)", flags) == (vendor == :gcc)
+                @test !occursin("-sdk_version", flags)
                 @test occursin("-D_DARWIN_FEATURE_CLOCK_GETTIME=0", flags) == (vendor == :gcc && kver < v"16")
 
                 # Generated compiler wrappers carry the deployment target
@@ -91,7 +99,6 @@ using BinaryBuilderSources: JLLSource
                     @test isfile(wrapper)
                     wrapper_src = read(wrapper, String)
                     @test occursin("-mmacosx-version-min=$(mver)", wrapper_src)
-                    @test occursin("-Wl,-sdk_version,$(mver)", wrapper_src) == (vendor == :gcc)
                     @test occursin("-mlinker-version=", wrapper_src) == (vendor == :clang)
                     if vendor == :gcc
                         @test occursin("/bin/$(jll_triplet)-gcc", wrapper_src)
@@ -100,6 +107,12 @@ using BinaryBuilderSources: JLLSource
                         @test occursin("--sysroot=\$(dirname \"\${WRAPPER_DIR}\")/clang/$(jll_triplet)", wrapper_src)
                     end
                 end
+            end
+
+            # The bootstrap GCC's executables are named after the SDK's triplet too
+            mktempdir() do dir
+                gcc_wrappers(CToolchain(cp; vendor=:gcc_bootstrap, use_ccache=false), dir)
+                @test occursin("/bin/$(jll_triplet)-gcc", read(joinpath(dir, "$(triplet(target))-gcc"), String))
             end
 
             # CMake toolchain file reports the matching Darwin version
