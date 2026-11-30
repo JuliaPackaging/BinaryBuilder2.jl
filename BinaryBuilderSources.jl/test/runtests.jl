@@ -587,6 +587,46 @@ const binlib = Sys.iswindows() ? "bin" : "lib"
                 end
             end
 
+            @testset "installs are serialized per package store" begin
+                jll_install_lock_path = BinaryBuilderSources.jll_install_lock_path
+                old_jll_resolve_cache = BinaryBuilderSources._jll_resolve_cache[]
+                mktempdir() do dir
+                    # A fresh resolution cache, so that `prepare()` has to install
+                    BinaryBuilderSources._jll_resolve_cache[] = name -> joinpath(dir, "jll_resolve_cache", name)
+                    try
+                        # Thin depots of separate processes (e.g. parallel test workers) with
+                        # their own source download caches share their parent's stores, and
+                        # with them the install lock.
+                        jll_depot = BinaryBuilderSources.default_jll_source_depot()
+                        other_depot = joinpath(dir, "other_depot")
+                        BinaryBuilderSources.make_thin_depot!(other_depot)
+                        cp(joinpath(jll_depot, "registries"), joinpath(other_depot, "registries"))
+                        @test jll_install_lock_path(other_depot) == jll_install_lock_path(jll_depot)
+                        @test jll_install_lock_path(joinpath(dir, "unrelated_depot")) != jll_install_lock_path(jll_depot)
+
+                        # While someone else installs into the store, `prepare()` waits for them,
+                        # unless `Pkg` serializes installs itself (Julia 1.13 and later).
+                        ccache_dep = JLLSource("Ccache_jll", HostPlatform())
+                        prepare_task = BinaryBuilderSources.with_download_lock(jll_install_lock_path(jll_depot)) do
+                            t = @async prepare([ccache_dep]; depot=other_depot)
+                            if VERSION >= v"1.13.0-"
+                                @test timedwait(() -> istaskdone(t), 120) == :ok
+                            else
+                                sleep(2)
+                                @test !istaskdone(t)
+                                @test isempty(ccache_dep.artifact_paths)
+                            end
+                            return t
+                        end
+                        wait(prepare_task)
+                        @test !isempty(ccache_dep.artifact_paths)
+                        @test all(isdir, ccache_dep.artifact_paths)
+                    finally
+                        BinaryBuilderSources._jll_resolve_cache[] = old_jll_resolve_cache
+                    end
+                end
+            end
+
             # Test that installing a specific platform works:
             local foreign_platform
             if Sys.isapple()

@@ -401,6 +401,33 @@ name (its tree hash) is kept as-is, since `content_hash()` relies on it.
 """
 canonical_artifact_path(path::String) = joinpath(realpath(dirname(path)), basename(path))
 
+"""
+    jll_install_lock_path(depot::String)
+
+The path that `with_jll_install_lock()` locks for `depot`.  Thin depots (see
+`make_thin_depot!()`) of different processes share their parent's stores, so the lock
+belongs to the store that `depot`'s `packages` resolves to, not to `depot` itself.
+"""
+jll_install_lock_path(depot::String) = realpath(mkpath(joinpath(depot, "packages")))
+
+"""
+    with_jll_install_lock(f, depot::String)
+
+Run `f()`, which installs packages and artifacts into `depot` with `Pkg`, so that it does not
+race with other processes installing into the same stores.  Before Julia 1.13, `Pkg` installs
+packages and artifacts without a lock, and several processes installing the same package at
+once can fail with errors like `ENOTEMPTY`, so this holds `with_download_lock()` on
+`jll_install_lock_path(depot)`.  Newer versions of `Pkg` lock each package and artifact
+themselves, so there `f()` runs without a lock.
+"""
+function with_jll_install_lock(f::Function, depot::String)
+    @static if VERSION >= v"1.13.0-"
+        return f()
+    else
+        return with_download_lock(f, jll_install_lock_path(depot))
+    end
+end
+
 function default_jll_source_depot()
     depot = source_download_cache("jllsource_depot")
     make_thin_depot!(depot)
@@ -651,7 +678,9 @@ function prepare(jlls::Vector{JLLSource};
             if any(isempty(jll.artifact_paths) for jll in jlls_slice)
                 @timeit to "collect_artifact_metas" begin
                     slice_deps = [jll.package for jll in jlls_slice]
-                    artifact_metas = collect_artifact_metas(slice_deps; platform, project_dir, pkg_depot=depot, verbose)
+                    artifact_metas = with_jll_install_lock(depot) do
+                        collect_artifact_metas(slice_deps; platform, project_dir, pkg_depot=depot, verbose)
+                    end
                     check_missing_strict_artifacts(artifact_metas, platform; depot)
                     art_paths = collect_artifact_paths(artifact_metas, slice_deps)
                 end
