@@ -129,6 +129,7 @@ BinaryBuilder2.allow_github_authentication[] = false
             "--universe=$(universe_name)",
             "--disable-caches=build,jll",
             "--build-hashes=sha1:"*"0"^40,
+            "--package-hashes=sha1:"*"1"^40,
             "x86_64-linux-gnu,x86_64-linux-musl,i686-linux-gnu"
         ])
         @test isempty(meta.builds)
@@ -142,6 +143,7 @@ BinaryBuilder2.allow_github_authentication[] = false
         @test isempty(meta.dry_run)
         @test meta.disabled_caches == Set(["build", "jll"])
         @test meta.build_hash_list == Set([MultiHash("sha1:"*"0"^40)])
+        @test meta.package_hash_list == Set([MultiHash("sha1:"*"1"^40)])
         @test meta.register
         @test meta.universe.register_url == "https://github.com/JuliaRegistries/General"
         @test BinaryBuilder2.target_registry(meta.universe).name == "General"
