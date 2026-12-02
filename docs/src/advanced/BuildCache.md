@@ -68,7 +68,7 @@ julia> debug_logger = ConsoleLogger(stderr, Logging.Debug)
 │     - JLLSource GCC_jll gcc sha1:d74cb5b93fcac07759ac3bdde8f450668e877940
 │     - JLLSource GCC_support_libraries_jll gcc sha1:262d7535a798070bd1bc3cb791ee9cf4e6838cdb
 │     - JLLSource GCC_crt_objects_jll gcc sha1:43f8c8448210e34e95e9b91cf9e607240c9d7ee3
-│     - JLLSource libstdcxx_jll gcc sha1:b66b45d43925f9375efef1be896935d2a6fc11aa
+│     - JLLSource LibStdCxx_jll gcc sha1:b66b45d43925f9375efef1be896935d2a6fc11aa
 │     - JLLSource pkgconf_jll pkgconf sha1:08ebecab56e453db55392f9451fdf2ab9bdda249
 │   /opt/host-tools = sha1:c7e46419b2552566abb367aca3e7dd712ff8fbba
 │     - GeneratedSource: etc/certs sha1:c5652e051531eb0a6c2f4766ee6136907f3a9e27
@@ -105,7 +105,7 @@ julia> debug_logger = ConsoleLogger(stderr, Logging.Debug)
 │     - JLLSource strace_jll  sha1:e4d5efc4349341e4aec534c109a39a85b8ddcb74
 │     - JLLSource libtree_jll  sha1:31b5758e11ec188ea824c6e8028e72bdec520f74
 │     - JLLSource ripgrep_jll  sha1:af8985028c1f1d0ec073ee81226b3db43dd6c439
-│     - JLLSource libstdcxx_jll runtime sha1:1e8c06932a70d97dcc9ebbfbf672837c7bd0260b
+│     - JLLSource LibStdCxx_jll runtime sha1:1e8c06932a70d97dcc9ebbfbf672837c7bd0260b
 │     - JLLSource GCC_support_libraries_jll runtime sha1:f989d3f5b7dd4db0b199013b0872b2c07c27eab8
 │   /opt/target-aarch64-linux-gnu = sha1:b9c4a8b63e7ededde072c4ef0464288e24815318
 │     - GeneratedSource: wrappers sha1:8f7cd737ff168d78373469edb0cf07e0e5e2a44c
@@ -116,7 +116,7 @@ julia> debug_logger = ConsoleLogger(stderr, Logging.Debug)
 │     - JLLSource GCC_jll gcc sha1:d74cb5b93fcac07759ac3bdde8f450668e877940
 │     - JLLSource GCC_support_libraries_jll gcc sha1:262d7535a798070bd1bc3cb791ee9cf4e6838cdb
 │     - JLLSource GCC_crt_objects_jll gcc sha1:43f8c8448210e34e95e9b91cf9e607240c9d7ee3
-│     - JLLSource libstdcxx_jll gcc sha1:b66b45d43925f9375efef1be896935d2a6fc11aa
+│     - JLLSource LibStdCxx_jll gcc sha1:b66b45d43925f9375efef1be896935d2a6fc11aa
 │     - JLLSource pkgconf_jll pkgconf sha1:08ebecab56e453db55392f9451fdf2ab9bdda249
 │   /usr/local = sha1:da39a3ee5e6b4b0d3255bfef95601890afd80709
 │   /usr/share/licenses = sha1:d2d5d79765fa352588f9fc23b2abfef1a5d0fb96
@@ -169,7 +169,7 @@ julia> debug_logger = ConsoleLogger(stderr, Logging.Debug)
 │     - JLLSource GCC_jll gcc sha1:d74cb5b93fcac07759ac3bdde8f450668e877940
 │     - JLLSource GCC_support_libraries_jll gcc sha1:262d7535a798070bd1bc3cb791ee9cf4e6838cdb
 │     - JLLSource GCC_crt_objects_jll gcc sha1:43f8c8448210e34e95e9b91cf9e607240c9d7ee3
-│     - JLLSource libstdcxx_jll gcc sha1:b66b45d43925f9375efef1be896935d2a6fc11aa
+│     - JLLSource LibStdCxx_jll gcc sha1:b66b45d43925f9375efef1be896935d2a6fc11aa
 │     - JLLSource pkgconf_jll pkgconf sha1:08ebecab56e453db55392f9451fdf2ab9bdda249
 │   /opt/host-tools = sha1:c7e46419b2552566abb367aca3e7dd712ff8fbba
 │     - GeneratedSource: etc/certs sha1:c5652e051531eb0a6c2f4766ee6136907f3a9e27
@@ -206,7 +206,7 @@ julia> debug_logger = ConsoleLogger(stderr, Logging.Debug)
 │     - JLLSource strace_jll  sha1:e4d5efc4349341e4aec534c109a39a85b8ddcb74
 │     - JLLSource libtree_jll  sha1:31b5758e11ec188ea824c6e8028e72bdec520f74
 │     - JLLSource ripgrep_jll  sha1:af8985028c1f1d0ec073ee81226b3db43dd6c439
-│     - JLLSource libstdcxx_jll runtime sha1:1e8c06932a70d97dcc9ebbfbf672837c7bd0260b
+│     - JLLSource LibStdCxx_jll runtime sha1:1e8c06932a70d97dcc9ebbfbf672837c7bd0260b
 │     - JLLSource GCC_support_libraries_jll runtime sha1:f989d3f5b7dd4db0b199013b0872b2c07c27eab8
 │   /opt/target-aarch64-linux-gnu = sha1:b9c4a8b63e7ededde072c4ef0464288e24815318
 │     - GeneratedSource: wrappers sha1:8f7cd737ff168d78373469edb0cf07e0e5e2a44c
@@ -217,7 +217,7 @@ julia> debug_logger = ConsoleLogger(stderr, Logging.Debug)
 │     - JLLSource GCC_jll gcc sha1:d74cb5b93fcac07759ac3bdde8f450668e877940
 │     - JLLSource GCC_support_libraries_jll gcc sha1:262d7535a798070bd1bc3cb791ee9cf4e6838cdb
 │     - JLLSource GCC_crt_objects_jll gcc sha1:43f8c8448210e34e95e9b91cf9e607240c9d7ee3
-│     - JLLSource libstdcxx_jll gcc sha1:b66b45d43925f9375efef1be896935d2a6fc11aa
+│     - JLLSource LibStdCxx_jll gcc sha1:b66b45d43925f9375efef1be896935d2a6fc11aa
 │     - JLLSource pkgconf_jll pkgconf sha1:08ebecab56e453db55392f9451fdf2ab9bdda249
 │   /usr/local = sha1:da39a3ee5e6b4b0d3255bfef95601890afd80709
 │   /usr/share/licenses = sha1:d2d5d79765fa352588f9fc23b2abfef1a5d0fb96

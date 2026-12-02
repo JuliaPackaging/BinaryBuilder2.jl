@@ -11,12 +11,12 @@
         @test_throws ArgumentError CToolchain(sanitized_cp; use_ccache=false, vendor=:gcc)
         @test_throws ArgumentError CToolchain(sanitized_cp; use_ccache=false, vendor=:gcc_bootstrap)
 
-        needs_sanitized_build = ("Clang_jll", "libLLVM_jll", "libstdcxx_jll", "LLVMLibcxx_jll", "LLVMLibunwind_jll")
+        needs_sanitized_build = ("Clang_jll", "libLLVM_jll", "LibStdCxx_jll", "LLVMLibcxx_jll", "LLVMLibunwind_jll")
         for config in (Dict(), Dict(:compiler_runtime => :compiler_rt, :cxx_runtime => :libcxx), Dict(:cxx_runtime => :unsanitized_libstdcxx))
             sanitized = CToolchain(sanitized_cp; use_ccache=false, config...)
             @test BinaryBuilderToolchains.get_vendor(sanitized) == :clang
             for jll in sanitized.deps
-                unsanitized = jll.package.name == "libstdcxx_jll" && get(config, :cxx_runtime, :auto) == :unsanitized_libstdcxx
+                unsanitized = jll.package.name == "LibStdCxx_jll" && get(config, :cxx_runtime, :auto) == :unsanitized_libstdcxx
                 @test jll.exempt_from_strict_tags == (unsanitized || jll.package.name ∉ needs_sanitized_build)
             end
             if !isdefined(Base.BinaryPlatforms, :strict_presence_tags)
@@ -33,7 +33,7 @@
             cxx_jll, cxx_lib = if get(config, :cxx_runtime, :auto) == :libcxx
                 "LLVMLibcxx_jll", "libc++.so.1"
             else
-                "libstdcxx_jll", "libstdc++.so.6"
+                "LibStdCxx_jll", "libstdc++.so.6"
             end
             cxx_paths = only(filter(j -> j.package.name == cxx_jll, sanitized.deps)).artifact_paths
             cxx_libs = String[]

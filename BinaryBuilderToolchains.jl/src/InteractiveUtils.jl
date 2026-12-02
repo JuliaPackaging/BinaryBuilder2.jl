@@ -59,13 +59,10 @@ end
 function with_cxx_csls(f::Function, env)
     cxx_csl_libs = [
         JLLSource(
-            "libstdcxx_jll",
+            "LibStdCxx_jll",
             BBHostPlatform();
-            uuid=Base.UUID("3ba1ab17-c18f-5d2d-9d5a-db37f286de95"),
-            repo=Pkg.Types.GitRepo(
-                rev=pinned_rev("libstdcxx_jll", "bb2/GCCBootstrap-x86_64-linux-gnu"),
-                source="https://github.com/staticfloat/libstdcxx_jll.jl",
-            ),
+            uuid=Base.UUID("476790bb-718c-51bf-8f54-ac0345b4adaf"),
+            version=v"14.4.0",
         ),
         JLLSource(
             "LLVMLibcxx_jll",

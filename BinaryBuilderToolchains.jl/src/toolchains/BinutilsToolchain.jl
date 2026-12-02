@@ -425,12 +425,13 @@ function binutils_wrappers(toolchain::BinutilsToolchain, dir::String)
         # dsymutil is just called `dsymutil`
         make_tool_wrappers(toolchain, dir, "dsymutil", "dsymutil"; toolchain_prefix)
 
-        # GCC runs `$(gcc_triplet)-{as,ld,dsymutil}` from `PATH`.  That triplet names the
-        # SDK's Darwin version rather than the target's, so provide our wrappers under it too.
+        # GCC runs `<triplet>-{as,ld,dsymutil}` from `PATH`, with the triplet of its own
+        # JLLs (see `gcc_jll_triplet()`) rather than the target's, so provide our wrappers
+        # under it too.
         for (tool, tool_target, wrapper) in (("as", "$(gcc_triplet)-as", _as_wrapper),
                                              ("ld", "$(gcc_triplet)-ld", _ld_wrapper),
                                              ("dsymutil", "dsymutil", identity))
-            jll_tool_wrapper = joinpath(dir, "$(gcc_triplet)-$(tool)")
+            jll_tool_wrapper = joinpath(dir, "$(gcc_jll_triplet(p))-$(tool)")
             if !isfile(jll_tool_wrapper)
                 compiler_wrapper(wrapper, jll_tool_wrapper, "$(toolchain_prefix)/bin/$(tool_target)")
             end

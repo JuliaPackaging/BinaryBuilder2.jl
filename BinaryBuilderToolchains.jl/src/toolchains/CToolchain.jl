@@ -340,11 +340,14 @@ function jll_source_selection(vendor::Symbol, platform::CrossPlatform,
     # Collect our JLLSource objects for all of our compiler pieces:
     deps = JLLSource[]
 
-    # The macOS toolchain JLLs exist only for the SDK's `os_version` and serve every
-    # deployment target up to it (see `macos_sdk_platform()`).  This throws for
-    # deployment targets newer than the SDK.
+    # The macOS SDK and LLVM toolchain JLLs exist only for the SDK's `os_version`, and the
+    # GCC JLLs only for the architecture's default deployment target (see
+    # `macos_sdk_platform()` and `macos_gcc_platform()`).  Both serve every deployment
+    # target up to the SDK's; this throws for newer ones.
+    gcc_jll_platform = platform
     if Sys.isapple(platform.target)
         macos_target_kernel_version(platform.target)
+        gcc_jll_platform = macos_gcc_platform(platform)
         platform = macos_sdk_platform(platform)
     end
 
@@ -411,25 +414,17 @@ function jll_source_selection(vendor::Symbol, platform::CrossPlatform,
     gcc_support_libs = [
         JLLSource(
             "GCC_support_libraries_jll",
-            platform.target;
+            gcc_jll_platform.target;
             uuid=Base.UUID("465c4c53-7f13-5720-b733-07d6cbd50c3b"),
-            repo=Pkg.Types.GitRepo(
-                rev=pinned_rev("GCC_support_libraries_jll", "bb2/GCCBootstrap-x86_64-linux-gnu"),
-                source="https://github.com/staticfloat/GCC_support_libraries_jll.jl",
-            ),
-            version=v"14.2.0",
+            version=v"14.4.1",
             exempt_from_strict_tags=true,
             target=get_simple_vendor(vendor),
         ),
         JLLSource(
             "GCC_crt_objects_jll",
-            platform.target;
+            gcc_jll_platform.target;
             uuid=Base.UUID("7bc14925-bf4e-535d-80f2-90698dc22d13"),
-            repo=Pkg.Types.GitRepo(
-                rev=pinned_rev("GCC_crt_objects_jll", "bb2/GCCBootstrap-x86_64-linux-gnu"),
-                source="https://github.com/staticfloat/GCC_crt_objects_jll.jl",
-            ),
-            version=v"14.2.0",
+            version=v"14.4.0",
             exempt_from_strict_tags=true,
             target=get_simple_vendor(vendor),
         ),
@@ -457,14 +452,10 @@ function jll_source_selection(vendor::Symbol, platform::CrossPlatform,
     ]
     libstdcxx_libs = [
         JLLSource(
-            "libstdcxx_jll",
-            platform.target;
-            uuid=Base.UUID("3ba1ab17-c18f-5d2d-9d5a-db37f286de95"),
-            repo=Pkg.Types.GitRepo(
-                rev=pinned_rev("libstdcxx_jll", "bb2/GCCBootstrap-x86_64-linux-gnu"),
-                source="https://github.com/staticfloat/libstdcxx_jll.jl",
-            ),
-            version=v"14.2.0",
+            "LibStdCxx_jll",
+            gcc_jll_platform.target;
+            uuid=Base.UUID("476790bb-718c-51bf-8f54-ac0345b4adaf"),
+            version=v"14.4.0",
             exempt_from_strict_tags=cxx_runtime == :unsanitized_libstdcxx,
             target=get_simple_vendor(vendor),
         ),
@@ -544,9 +535,9 @@ function jll_source_selection(vendor::Symbol, platform::CrossPlatform,
             append!(deps, [
                 JLLSource(
                     "GCCBootstrapManual_jll",
-                    platform;
+                    gcc_jll_platform;
                     uuid = Base.UUID("f60369a9-3442-5217-af1b-bf3786f10eba"),
-                    version=v"14.2.0",
+                    version=v"14.2.1",
                     target="gcc",
                 ),
                 libc_jlls...,
@@ -582,20 +573,12 @@ function jll_source_selection(vendor::Symbol, platform::CrossPlatform,
     if vendor == :gcc
         # Include GCC
         # These are compilers, so they take in the full cross platform.
-        # TODO: Get `GCC_jll.jl` packaged so that I don't
-        #       have to pull down a special commit like this!
         append!(deps, [
             JLLSource(
                 "GCC_jll",
-                platform;
+                gcc_jll_platform;
                 uuid=Base.UUID("ec15993a-68c6-5861-8652-ef539d7ffb0b"),
-                repo=Pkg.Types.GitRepo(
-                    rev=pinned_rev("GCC_jll", "bb2/GCCBootstrap-x86_64-linux-gnu"),
-                    source="https://github.com/staticfloat/GCC_jll.jl",
-                ),
-                # eventually, include a resolved version
-                # but for now, we're locked to this specific version
-                version=v"14.2.0",
+                version=v"14.4.0",
                 target="gcc",
             ),
             gcc_support_libs...,
@@ -975,6 +958,11 @@ function gcc_wrappers(toolchain::CToolchain, dir::String)
         end
 
         if Sys.isapple(p)
+            # The SDK is installed under the triplet of the SDK's JLLs, which may differ
+            # from the one GCC looks for its sysroot under (see `macos_gcc_platform()`).
+            # GCC passes the sysroot on to `ld` as `-syslibroot`.
+            append_flags(io, :PRE, "--sysroot=$(toolchain_prefix)/$(toolchain_jll_triplet(p))")
+
             # Older GCC versions need the syslibroot specified directly
             if gcc_version.major in (4, 5)
                 push!(flags, "-Wl,-syslibroot,$(toolchain_prefix)/$(gcc_target_triplet(p))")
@@ -1010,7 +998,7 @@ function gcc_wrappers(toolchain::CToolchain, dir::String)
     end
 
     # gcc, g++
-    gcc_triplet = (get_vendor(toolchain) == :gcc_bootstrap && !Sys.isapple(p)) ? gcc_target_triplet(p) : toolchain_jll_triplet(p)
+    gcc_triplet = (get_vendor(toolchain) == :gcc_bootstrap && !Sys.isapple(p)) ? gcc_target_triplet(p) : gcc_jll_triplet(p)
     make_tool_wrappers(toolchain, dir, "gcc", "$(gcc_triplet)-gcc"; wrapper=_gcc_wrapper, toolchain_prefix)
     make_tool_wrappers(toolchain, dir, "g++", "$(gcc_triplet)-g++"; wrapper=_gcc_wrapper, toolchain_prefix)
 
@@ -1070,7 +1058,7 @@ function clang_wrappers(toolchain::CToolchain, dir::String)
             append_flags(io, :PRE, [
                 # Set the GCC install dir; this is required on some platforms because
                 # our triplet isn't default (e.g. `armv7l` instead of `arm`) so clang can't find it.
-                "--gcc-install-dir=\$(compgen -G \"$(toolchain_prefix)/lib/gcc/$(jll_triplet)/*\")",
+                "--gcc-install-dir=\$(compgen -G \"$(toolchain_prefix)/lib/gcc/$(gcc_jll_triplet(p))/*\")",
             ])
         end
 
@@ -1106,14 +1094,6 @@ function clang_wrappers(toolchain::CToolchain, dir::String)
             if Sys.islinux(p) || Sys.isfreebsd(p)
                 # Like GNU ld, accept version scripts that name symbols the link doesn't define
                 push!(lld_flags, "-Wl,--undefined-version")
-            end
-            if Sys.iswindows(p) && arch(p) == "i686" && get_cxx_runtime(toolchain) == :libstdcxx
-                # libstdc++'s `<iostream>` references `_ZSt21ios_base_library_initv` from
-                # inline assembly, which misses the leading underscore that i686 Windows
-                # adds to C symbols.  GNU ld ignores the unused reference; lld needs it
-                # pointed at the real `__ZSt21ios_base_library_initv`.  GCC 14.3 fixes this
-                # (PR116159); see the `libstdcxx_jll` pin in `JLLPins.jl`.
-                append!(lld_flags, ["-Xlinker", "/alternatename:_ZSt21ios_base_library_initv=__ZSt21ios_base_library_initv"])
             end
             no_user_linker = [!flag"-fuse-ld=.*"r, !flag"--ld-path=.*"r]
             if get_linker(toolchain) == :lld

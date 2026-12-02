@@ -19,7 +19,7 @@ This toolchain also provides the files and environment variables to
 override the compiler support libraries (such as `libstdc++.so`)
 within a build environment such that it can run the latest and
 greatest binaries built from e.g. GCC 14.  On Linux, the runtime
-libraries of our newest compilers (`libstdcxx_jll` and
+libraries of our newest compilers (`LibStdCxx_jll` and
 `GCC_support_libraries_jll`, see `runtime_jlls()`) are deployed into
 a `runtime` directory that holds nothing else.  The directories that
 contain them (see `runtime_library_dirs()`) are added to
@@ -348,21 +348,17 @@ needed by programs built with our newest compilers, deployed for `platform` into
 `runtime` directory of a `HostToolsToolchain`.
 """
 function runtime_jlls(platform::AbstractPlatform)
-    jll(name, uuid) = JLLSource(
+    jll(name, uuid, version) = JLLSource(
         name,
         platform;
         uuid=Base.UUID(uuid),
-        repo=Pkg.Types.GitRepo(
-            rev=pinned_rev(name, "bb2/GCCBootstrap-x86_64-linux-gnu"),
-            source="https://github.com/staticfloat/$(name).jl",
-        ),
-        version=v"14.2.0",
+        version,
         exempt_from_strict_tags=true,
         target="runtime",
     )
     return [
-        jll("libstdcxx_jll", "3ba1ab17-c18f-5d2d-9d5a-db37f286de95"),
-        jll("GCC_support_libraries_jll", "465c4c53-7f13-5720-b733-07d6cbd50c3b"),
+        jll("LibStdCxx_jll", "476790bb-718c-51bf-8f54-ac0345b4adaf", v"14.4.0"),
+        jll("GCC_support_libraries_jll", "465c4c53-7f13-5720-b733-07d6cbd50c3b", v"14.4.1"),
     ]
 end
 
