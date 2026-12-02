@@ -1,6 +1,6 @@
 # Included by `runtests.jl` into a module that has already loaded `common.jl`.
 
-# Checks of the GCC runtime libraries and headers we ship (`GCC_jll`, `libstdcxx_jll`,
+# Checks of the GCC runtime libraries and headers we ship (`GCC_jll`, `LibStdCxx_jll`,
 # `GCC_support_libraries_jll`, `GCC_crt_objects_jll`) that compiling the testsuite alone
 # would not notice.
 
@@ -58,6 +58,7 @@ int main() {
         Platform("i686", "windows"),
         Platform("x86_64", "windows"),
         Platform("x86_64", "macos"),
+        Platform("x86_64", "macos"; os_version="17"),
         Platform("aarch64", "macos"),
         Platform("x86_64", "freebsd"; os_version="14.1"),
     ]
@@ -72,7 +73,7 @@ int main() {
                     @testset "C++ include dir" begin
                         p, out = capture_output(setenv(`bash -c "\$CXX -v -E -x c++ /dev/null -o /dev/null"`, env))
                         @test success(p)
-                        # (On macOS the compiler's triplet carries the SDK's darwin version)
+                        # (On macOS the compiler's triplet carries the default deployment target's darwin version)
                         @test occursin(Regex("/$(arch(target))-[^/]+/include/c\\+\\+/$(gcc_version)\\n"), out)
                     end
 
@@ -138,7 +139,8 @@ int main() {
                                 for (sdk, minos) in macho_slices(oh -> (sdk_version(oh), min_os_version(oh)), dylib)
                                     @testset "$(basename(dylib))" begin
                                         @test sdk !== nothing && sdk >= v"11"
-                                        @test minos !== nothing && minos <= v"11"
+                                        # Built for the default deployment target, macOS 10.10 on x86_64
+                                        @test minos !== nothing && minos <= (arch(target) == "x86_64" ? v"10.10" : v"11")
                                     end
                                 end
                             end
