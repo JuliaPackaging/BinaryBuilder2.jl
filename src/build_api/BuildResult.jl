@@ -24,6 +24,8 @@ mutable struct BuildResult
     # extraction).  These do not exist when we're restored from a cached build output.
     persist::Union{Nothing,String}
     mounts::Dict{String,Sandbox.Mount}
+    # The deployed metadir that the build ran with, which the extractions start from
+    metadir::Union{Nothing,String}
 
     # Log from the build
     log_artifact::Union{Nothing,SHA1Hash}
@@ -48,6 +50,7 @@ mutable struct BuildResult
                          exception::Union{Nothing,Exception},
                          persist::Union{Nothing,String},
                          mounts::Dict{String,Sandbox.Mount},
+                         metadir::Union{Nothing,String},
                          log_artifact::Union{Nothing,SHA1Hash},
                          env::Dict{String,String},
                          ccache_log_artifact::Union{Nothing,SHA1Hash} = nothing,
@@ -59,6 +62,7 @@ mutable struct BuildResult
             exception,
             persist,
             mounts,
+            metadir,
             log_artifact,
             env,
             ccache_log_artifact,
@@ -87,6 +91,7 @@ function BuildResult_cached(config::BuildConfig, log_artifact::Union{Base.SHA1,S
         nothing,
         nothing,
         Dict{String,Sandbox.Mount}(),
+        nothing,
         SHA1Hash(log_artifact),
         env,
         nothing,
@@ -102,6 +107,7 @@ function BuildResult_skipped(config::BuildConfig)
         nothing,
         nothing,
         Dict{String,Sandbox.Mount}(),
+        nothing,
         nothing,
         Dict{String,String}(),
     )

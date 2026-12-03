@@ -179,11 +179,11 @@ function SandboxConfig(config::ExtractConfig, output_dir::String, mounts = copy(
     mounts[target_dest] = Overlay(mkdir(joinpath(scratch_dir, "prefix")); readonly=true)
 
     # Insert a new metadir
-    # We deploy the BuildConfig's metadir again and add our own extraction script to it.
-    # The build's changes to it (bash history and whatnot) show through from the persist
-    # directory.
-    metadir = mkdir(joinpath(scratch_dir, "metadir"))
-    deploy(config.build.config.source_trees[metadir_prefix()], metadir)
+    # We copy the metadir that the build ran with and add our own extraction script to
+    # it.  The build's changes to it (bash history and whatnot) show through from the
+    # persist directory.
+    metadir = joinpath(scratch_dir, "metadir")
+    cp(config.build.metadir, metadir)
 
     extract_script_path = joinpath(metadir, "extract_script.sh")
     open(extract_script_path, write=true) do io

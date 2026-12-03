@@ -472,7 +472,7 @@ end
     if !isempty(layers)
         mounts["/etc"] = Overlay([only(layers), joinpath(build_rootfs(config), "etc")])
     end
-    return mounts
+    return mounts, deployed
 end
 
 import Sandbox: SandboxConfig
@@ -518,7 +518,7 @@ end
     SandboxConfig(config::BuildConfig, mounts; persist, env = config.env, verbose = false,
                   save_env = true, cwd = "/workspace/srcdir", kwargs...)
 
-The sandbox that `config` builds in, with the `mounts` from `deploy(config)`.  Changes to
+The sandbox that `config` builds in, with the `mounts` that `deploy(config)` returns.  Changes to
 the rootfs and to the overlays go to the `persist` directory, which all runs of one build
 (the build itself and its extractions) share.
 """
@@ -566,7 +566,7 @@ function output_collector(log_io::IO; verbose::Bool = false)
 end
 
 function runshell(config::BuildConfig; verbose::Bool = AbstractBuildMeta(config).verbose, shell::Cmd = `/bin/bash`)
-    mounts = deploy(config; verbose)
+    mounts, _ = deploy(config; verbose)
     persist = new_persist_dir()
     try
         run(SandboxConfig(config, mounts; persist, verbose), ignorestatus(shell))
@@ -671,7 +671,7 @@ end
 
     # Write build script out into a logfile
     build_log_io = IOBuffer()
-    mounts = deploy(config; verbose)
+    mounts, deployed = deploy(config; verbose)
     # The sources are on disk now, so record them for the JLL (and the build cache)
     srcs_records, dep_versions = with_trace(config, "bb2.source_records") do
         source_records(config), dependency_versions(config)
@@ -744,6 +744,7 @@ end
             run_exception,
             persist,
             mounts,
+            deployed[metadir_prefix()],
             log_artifact_hash,
             env,
             ccache_log_artifact_hash,
