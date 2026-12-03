@@ -66,6 +66,8 @@ BinaryBuilder2 is organized as a workspace of independently-usable packages:
 | [`LazyJLLWrappers.jl`](LazyJLLWrappers.jl/) | Runtime glue for JLL packages (lazy artifact loading, preference overrides) |
 | [`TreeArchival.jl`](TreeArchival.jl/) | Content-addressed tarball packing/unpacking |
 | [`MultiHashParsing.jl`](MultiHashParsing.jl/) | Parsing and verifying multiple hash formats |
+| [`KeywordArgumentExtraction.jl`](KeywordArgumentExtraction.jl/) | Macros for passing subsets of a `kwargs...` splat through API layers |
+| [`ScratchSpaceGarbageCollector.jl`](ScratchSpaceGarbageCollector.jl/) | Managing many scratch spaces with retention policies and aggressive cleanup |
 
 ## Philosophy
 
