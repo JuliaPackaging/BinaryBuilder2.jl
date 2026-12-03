@@ -303,7 +303,7 @@ end
         :success,
         nothing,
         nothing,
-        Dict{String,MountInfo}(),
+        Dict{String,Sandbox.Mount}(),
         failing_build_result.log_artifact,
         Dict{String,String}(),
         dummy_ccache_artifact,

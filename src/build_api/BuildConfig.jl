@@ -431,11 +431,10 @@ end
     prepare(config; verbose)
 
     # Assemble mounts into this dictionary
-    rootfs = Sandbox.debian_rootfs(;platform = get_host_target_spec(config).platform.host)
-    mounts = Dict{String,MountInfo}(
-        "/" => MountInfo(rootfs, MountType.Overlayed),
-        "/var/cache/ccache" => MountInfo(ccache_cache("ccache"), MountType.ReadWrite),
+    mounts = Dict{String,Sandbox.Mount}(
+        "/var/cache/ccache" => Bind(ccache_cache("ccache"); writable=true),
     )
+    deployed = Dict{String,String}()
 
     # Key our deployment directories off of the same universe repository
     registries = Pkg.Registry.reachable_registries(; depots=[depot_path(config.meta.universe)])
@@ -446,7 +445,8 @@ end
         combined_hash = bytes2hex(sha1(string(srcs_hashes)))
         host_path = builds_dir(string(idx, "-", combined_hash))
         @debug("BuildConfig source", prefix, srcs_hashes, combined_hash)
-        mounts[prefix] = MountInfo(host_path, MountType.Overlayed)
+        mounts[prefix] = Overlay(host_path)
+        deployed[prefix] = host_path
 
         with_trace(config, "bb2.deploy_source_tree"; timer_name=prefix, args=(prefix=prefix,)) do
             deploy_atomically(host_path) do staging_path
@@ -463,46 +463,63 @@ end
     for bts in config.target_specs, toolchain in bts.toolchains
         isa(toolchain, HostToolsToolchain) || continue
         prefix = toolchain_prefix(bts, toolchain)
-        layer = joinpath(mounts[prefix].host_path, BinaryBuilderToolchains.LOADER_CONFIG_DIR)
+        layer = joinpath(deployed[prefix], BinaryBuilderToolchains.LOADER_CONFIG_DIR)
         isdir(layer) && push!(layers, layer)
     end
     if length(layers) > 1
         throw(ArgumentError("Only one `HostToolsToolchain` may provide the loader configuration, found $(length(layers))"))
     end
     if !isempty(layers)
-        mounts["/etc"] = MountInfo([only(layers), joinpath(rootfs, "etc")], MountType.Overlayed)
+        mounts["/etc"] = Overlay([only(layers), joinpath(build_rootfs(config), "etc")])
     end
     return mounts
 end
 
 import Sandbox: SandboxConfig
 
-# Builds always run in an unprivileged user namespace
-const BB2_EXECUTOR = Sandbox.UnprivilegedUserNamespacesExecutor
+# The rootfs that builds run in, for the build's host platform
+build_rootfs(config::BuildConfig) = Sandbox.debian_rootfs(; platform=get_host_target_spec(config).platform.host)
 
+# A new persist directory for a build, which is removed at exit at the latest.  Within a
+# sandbox (as on Yggdrasil's CI agents), the sandbox's own root can't hold the changes of
+# an overlay, so it goes in the directory that `SANDBOX_PERSISTENCE_DIR` names.
+function new_persist_dir()
+    dir = if haskey(ENV, "SANDBOX_PERSISTENCE_DIR")
+        mktempdir(abspath(ENV["SANDBOX_PERSISTENCE_DIR"]); cleanup=false)
+    else
+        Sandbox.scratch_persist_dir()
+    end
+    push!(get_exit_hooks().persist_dirs, dir)
+    return dir
+end
+
+"""
+    SandboxConfig(config::BuildConfig, mounts; persist, env = config.env, verbose = false,
+                  save_env = true, cwd = "/workspace/srcdir", kwargs...)
+
+The sandbox that `config` builds in, with the `mounts` from `deploy(config)`.  Changes to
+the rootfs and to the overlays go to the `persist` directory, which all runs of one build
+(the build itself and its extractions) share.
+"""
 function SandboxConfig(config::BuildConfig,
-                       mounts::Dict{String,MountInfo};
+                       mounts::Dict{String,Sandbox.Mount};
+                       persist::Union{Nothing,String},
                        env = config.env,
-                       stdout = stdout,
-                       stdin = stdin,
-                       stderr = stderr,
                        verbose::Bool = false,
                        save_env::Bool = true,
-                       pwd = "/workspace/srcdir",
+                       cwd = "/workspace/srcdir",
                        @nospecialize(kwargs...))
     if !save_env
         env = copy(env)
         env["BB_SAVE_ENV"] = "false"
     end
-    return SandboxConfig(
+    return SandboxConfig(;
+        rootfs = build_rootfs(config),
         mounts,
-        env;
+        env,
         hostname = "bb8",
-        persist = true,
-        pwd,
-        stdin,
-        stdout,
-        stderr,
+        persist,
+        cwd,
         verbose,
         # TODO: Add targets here as well, for bootstrapping!
         multiarch = [get_host_target_spec(config).platform.host],
@@ -510,10 +527,11 @@ function SandboxConfig(config::BuildConfig,
     )
 end
 
-function sandbox_and_collector(log_io::IO,
-                               args...;
-                               verbose::Bool = false,
-                               kwargs...)
+# The command that runs `cmd` in `config`'s sandbox, with the command's output going to the
+# returned `OutputCollector` (and from there to `log_io`, and to `stdout` if `verbose`).
+function sandbox_and_collector(log_io::IO, config::SandboxConfig, cmd::Cmd; verbose::Bool = false)
+    Sandbox.register_multiarch(config)
+    sandbox_cmd = Sandbox.command(config, ignorestatus(cmd))
     pipes = Dict("stdout" => PipeEndpoint(), "stderr" => PipeEndpoint())
     styles = Dict("stderr" => :red)
     outputs = IO[log_io]
@@ -525,39 +543,33 @@ function sandbox_and_collector(log_io::IO,
         outputs,
         styles,
     )
-    sandbox_config = SandboxConfig(
-        args...;
-        stdout=pipes["stdout"],
-        stderr=pipes["stderr"],
-        verbose,
-        kwargs...,
-    )
-    return sandbox_config, collector
+    return pipeline(sandbox_cmd; stdout=pipes["stdout"], stderr=pipes["stderr"]), collector
 end
 
 function runshell(config::BuildConfig; verbose::Bool = AbstractBuildMeta(config).verbose, shell::Cmd = `/bin/bash`)
     mounts = deploy(config; verbose)
-    sandbox_config = SandboxConfig(config, mounts; verbose)
-    with_executor(BB2_EXECUTOR) do exe
-        run(exe, sandbox_config, ignorestatus(shell))
+    persist = new_persist_dir()
+    try
+        run(SandboxConfig(config, mounts; persist, verbose), ignorestatus(shell))
+    finally
+        Sandbox.remove_persist(persist)
     end
 end
 
-function run_trycatch(exe::SandboxExecutor, config::SandboxConfig, cmd::Cmd)
+# Run `cmd`, a command from `Sandbox.command()`, and return its status: `:success`,
+# `:failed`, or `:errored` along with the exception if it couldn't be run.
+function run_trycatch(cmd::Base.AbstractCmd)
     local run_status
     run_exception = nothing
     run_backtrace = nothing
     try
-        if success(run(exe, config, ignorestatus(cmd)))
+        if success(run(cmd))
             run_status = :success
         else
             run_status = :failed
         end
     catch e
-        if isa(e, InterruptException)
-            cleanup(exe)
-            rethrow(e)
-        end
+        isa(e, InterruptException) && rethrow()
         run_status = :errored
         run_exception = e
         run_backtrace = catch_backtrace()
@@ -623,13 +635,13 @@ end
     srcs_records, dep_versions = with_trace(config, "bb2.source_records") do
         source_records(config), dependency_versions(config)
     end
-    sandbox_config, collector = sandbox_and_collector(
-        build_log_io, config, mounts;
+    # Where the changes of the build go, for the extractions to see; the `BuildResult` owns it
+    persist = new_persist_dir()
+    sandbox_cmd, collector = sandbox_and_collector(
+        build_log_io, SandboxConfig(config, mounts; persist, verbose),
+        `$(metadir_prefix())/build_script.sh`;
         verbose,
     )
-    exe = with_trace(config, "bb2.sandbox_executor") do
-        BB2_EXECUTOR()
-    end
 
     try
         if "build-start" ∈ debug_modes
@@ -638,7 +650,7 @@ end
         end
 
         with_trace(config, "bb2.build_script"; timer_name="build", args=(script="build_script.sh",)) do
-            run_status, run_exception, run_backtrace = run_trycatch(exe, sandbox_config, `$(metadir_prefix())/build_script.sh`)
+            run_status, run_exception, run_backtrace = run_trycatch(sandbox_cmd)
         end
 
         if run_status != :success && verbose
@@ -670,7 +682,7 @@ end
     # Parse out the environment from the build
     if run_status != :errored
         env = with_trace(config, "bb2.parse_metadir_env") do
-            parse_metadir_env(exe, config, mounts)
+            parse_metadir_env(config, mounts, persist)
         end
     else
         env = Dict{String,String}()
@@ -680,7 +692,7 @@ end
     ccache_log_artifact_hash = nothing
     if run_status != :errored
         ccache_log_artifact_hash = with_trace(config, "bb2.ccache_log_artifact") do
-            store_ccache_log_artifact(meta.universe, read_metadir_ccache_statslog(exe, config, mounts))
+            store_ccache_log_artifact(meta.universe, read_metadir_ccache_statslog(config, mounts, persist))
         end
     end
 
@@ -688,7 +700,7 @@ end
         config,
         run_status,
         run_exception,
-        exe,
+        persist,
         mounts,
         log_artifact_hash,
         env,
