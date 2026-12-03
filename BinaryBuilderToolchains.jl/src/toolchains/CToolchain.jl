@@ -84,7 +84,11 @@ struct CToolchain <: AbstractToolchain
                         wrapper_prefixes = ["\${triplet}-", ""],
                         lock_microarchitecture = true,
                         use_ccache = true,
-                        gcc_version = VersionSpec("9"),
+                        # The `GCC_jll` version (and so the libstdc++, libgcc, etc.) to use: a
+                        # `VersionSpec`, a major version (`14`, `"14"`, `v"14"`), a list of
+                        # those in order of preference, or `nothing` for the newest available.
+                        # See `select_gcc_family()`.
+                        gcc_version = nothing,
                         llvm_version = VersionSpec("17"),
                         glibc_version = :oldest,
                         compiler_runtime = :auto,
@@ -142,10 +146,14 @@ struct CToolchain <: AbstractToolchain
             end
         end
 
+        gcc_family_spec = nothing
+        if uses_gcc_family(get_vendor(vendor, platform), platform, compiler_runtime, cxx_runtime)
+            gcc_family_spec = select_gcc_family(gcc_version, platform.target)
+        end
         deps = jll_source_selection(
             get_vendor(vendor, platform),
             platform,
-            gcc_version,
+            gcc_family_spec,
             llvm_version,
             glibc_version,
             use_ccache,
@@ -159,6 +167,16 @@ struct CToolchain <: AbstractToolchain
 
         # Concretize the JLLSource's `PackageSpec`'s version (and UUID) now:
         resolve_versions!(deps; julia_version=nothing)
+
+        # The GCC family version the wrappers are generated for
+        gcc_family_version = nothing
+        for name in GCC_FAMILY_JLLS
+            jll = get_jll(deps, name)
+            if jll !== nothing
+                gcc_family_version = jll.package.version
+                break
+            end
+        end
 
         gcc_version = nothing
         for name in ("GCC", "GCCBootstrap")
@@ -188,6 +206,7 @@ struct CToolchain <: AbstractToolchain
             cxx_runtime,
             linker,
             vendor,
+            something(gcc_family_version, ""),
             env_prefixes...,
             wrapper_prefixes...,
             extra_cflags...,
@@ -330,8 +349,58 @@ end
 get_linker(ct::CToolchain) = get_linker(ct.linker, get_vendor(ct), ct.platform)
 
 
+"""
+    uses_gcc_family(vendor::Symbol, platform::CrossPlatform, compiler_runtime, cxx_runtime)
+
+Whether a `CToolchain` with these settings installs the GCC family JLLs (see
+`GCC_FAMILY_JLLS`): GCC itself does, and clang does for `libgcc` or `libstdc++`.  The
+bootstrap GCC ships its own runtime libraries.
+"""
+function uses_gcc_family(vendor::Symbol, platform::CrossPlatform, compiler_runtime, cxx_runtime)
+    vendor == :gcc && return true
+    vendor ∈ (:clang, :clang_bootstrap) || return false
+    return get_compiler_runtime(compiler_runtime, platform) == :libgcc ||
+           get_cxx_runtime(cxx_runtime, platform) == :libstdcxx
+end
+
+"""
+    select_gcc_family(gcc_version, target::AbstractPlatform)
+
+The `VersionSpec` that a `CToolchain`'s GCC family JLLs (see `GCC_FAMILY_JLLS`) are
+installed at, from its `gcc_version` (see `gcc_version_candidates()`): the first candidate
+that matches a major version in `GCC_MAJOR_VERSIONS` with builds for `target`, narrowed to
+the newest such major version.  Falling back past the first of a list of candidates logs a
+warning; an error lists why each candidate failed.
+"""
+function select_gcc_family(gcc_version, target::AbstractPlatform)
+    candidates = gcc_version_candidates(gcc_version)
+    known = available_gcc_majors()
+    supported = available_gcc_majors(target)
+    problems = String[]
+    for (idx, spec) in enumerate(candidates)
+        majors = filter(m -> !isempty(intersect(spec, VersionSpec(string(m)))), known)
+        if isempty(majors)
+            push!(problems, "GCC $(spec) is not available (`GCC_MAJOR_VERSIONS` lists GCC $(join(known, ", ")))")
+            continue
+        end
+        majors = filter(in(supported), majors)
+        if isempty(majors)
+            push!(problems, "GCC $(spec) has no build for $(triplet(target))")
+            continue
+        end
+        major = maximum(majors)
+        if idx > 1 && gcc_version !== nothing
+            @warn("Preferred GCC version unavailable for $(triplet(target)); using GCC $(major)",
+                  preferred=string(first(candidates)), problems=join(problems, "; "),
+                  _id=Symbol(triplet(target), major), maxlog=1)
+        end
+        return intersect(spec, VersionSpec(string(major)))
+    end
+    throw(ArgumentError("No GCC version satisfies `gcc_version = $(repr(gcc_version))` for $(triplet(target)): $(join(problems, "; "))"))
+end
+
 function jll_source_selection(vendor::Symbol, platform::CrossPlatform,
-                              gcc_version,
+                              gcc_family_spec::Union{Nothing,VersionSpec},
                               llvm_version,
                               glibc_version,
                               use_ccache,
@@ -339,6 +408,10 @@ function jll_source_selection(vendor::Symbol, platform::CrossPlatform,
                               cxx_runtime)
     # Collect our JLLSource objects for all of our compiler pieces:
     deps = JLLSource[]
+
+    # The GCC family JLLs below are all installed at `gcc_family_spec`, and only when it is
+    # given (see `select_gcc_family()`).
+    gcc_family_spec = something(gcc_family_spec, VersionSpec())
 
     # The macOS SDK and LLVM toolchain JLLs exist only for the SDK's `os_version`, and the
     # GCC JLLs only for the architecture's default deployment target (see
@@ -416,7 +489,7 @@ function jll_source_selection(vendor::Symbol, platform::CrossPlatform,
             "GCC_support_libraries_jll",
             gcc_jll_platform.target;
             uuid=Base.UUID("465c4c53-7f13-5720-b733-07d6cbd50c3b"),
-            version=v"14.4.1",
+            version=gcc_family_spec,
             exempt_from_strict_tags=true,
             target=get_simple_vendor(vendor),
         ),
@@ -424,7 +497,7 @@ function jll_source_selection(vendor::Symbol, platform::CrossPlatform,
             "GCC_crt_objects_jll",
             gcc_jll_platform.target;
             uuid=Base.UUID("7bc14925-bf4e-535d-80f2-90698dc22d13"),
-            version=v"14.4.0",
+            version=gcc_family_spec,
             exempt_from_strict_tags=true,
             target=get_simple_vendor(vendor),
         ),
@@ -455,7 +528,7 @@ function jll_source_selection(vendor::Symbol, platform::CrossPlatform,
             "LibStdCxx_jll",
             gcc_jll_platform.target;
             uuid=Base.UUID("476790bb-718c-51bf-8f54-ac0345b4adaf"),
-            version=v"14.4.0",
+            version=gcc_family_spec,
             exempt_from_strict_tags=cxx_runtime == :unsanitized_libstdcxx,
             target=get_simple_vendor(vendor),
         ),
@@ -577,8 +650,8 @@ function jll_source_selection(vendor::Symbol, platform::CrossPlatform,
             JLLSource(
                 "GCC_jll",
                 gcc_jll_platform;
-                uuid=Base.UUID("ec15993a-68c6-5861-8652-ef539d7ffb0b"),
-                version=v"14.4.0",
+                uuid=GCC_JLL_UUID,
+                version=gcc_family_spec,
                 target="gcc",
             ),
             gcc_support_libs...,

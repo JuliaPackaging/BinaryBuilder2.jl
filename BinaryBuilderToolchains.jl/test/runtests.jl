@@ -15,6 +15,7 @@ end
 testsuite = Dict{String,Expr}(
     "PkgUtils" => include_test("PkgUtilsTests.jl"),
     "JLLPins" => include_test("JLLPinsTests.jl"),
+    "GCCVersion" => include_test("GCCVersionTests.jl"),
     "WrapperUtils" => include_test("WrapperUtilsTests.jl"),
     "MacOSVersion" => include_test("MacOSVersionTests.jl"),
     "HostToolsToolchain" => include_test("HostToolsToolchainTests.jl"),
@@ -33,6 +34,7 @@ testsuite = Dict{String,Expr}(
     "CToolchain/macos_as" => include_test("CToolchain/macos_as.jl"),
     "CToolchain/macos_sdk" => include_test("CToolchain/macos_sdk.jl"),
     "CToolchain/gcc_runtimes" => include_test("CToolchain/gcc_runtimes.jl"),
+    "CToolchain/gcc_version" => include_test("CToolchain/gcc_version.jl"),
     "CMakeToolchain/basic" => include_test("CMakeToolchain/basic.jl"),
     "CMakeToolchain/search_paths" => include_test("CMakeToolchain/search_paths.jl"),
 )

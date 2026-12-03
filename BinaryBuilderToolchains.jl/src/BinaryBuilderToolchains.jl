@@ -61,6 +61,7 @@ end
 include("JLLPins.jl")
 include("PlatformDefaults.jl")
 include("WrapperUtils.jl")
+include("GCCVersions.jl")
 include("PathUtils.jl")
 include("toolchains/BinutilsToolchain.jl")
 include("toolchains/CToolchain.jl")
