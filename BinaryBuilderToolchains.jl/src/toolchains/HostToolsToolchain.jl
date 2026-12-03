@@ -278,7 +278,7 @@ function toolchain_sources(toolchain::HostToolsToolchain;
     append!(sources, toolchain.deps)
     append!(sources, toolchain.runtime_deps)
 
-    if build_sandbox_prefix !== nothing && Sys.islinux()
+    if build_sandbox_prefix !== nothing
         # The cache records the absolute paths of the libraries, so it is specific to the
         # prefix, as well as to the rootfs and the runtime JLLs.  The rootfs is keyed by
         # its artifact tree hash (the basename of its path), not by its path, which
@@ -408,13 +408,17 @@ function toolchain_env(toolchain::HostToolsToolchain, deployed_prefix::String;
         env["SSL_CERT_FILE"] = joinpath(deployed_prefix, "etc", "certs", basename(ca_roots_path()))
     end
 
-    # Make the runtime libraries findable by programs built with our compilers
-    if Sys.iswindows()
-        insert_PATH!(env, :PRE, [joinpath(deployed_prefix, "lib")]; varname="PATH", pathsep=";")
-    elseif Sys.isapple()
-        insert_PATH!(env, :PRE, [joinpath(deployed_prefix, "lib")]; varname="DYLD_FALLBACK_LIBRARY_PATH")
-    elseif build_sandbox_prefix === nothing
-        insert_PATH!(env, :PRE, runtime_library_dirs(toolchain, deployed_prefix); varname="LD_LIBRARY_PATH")
+    # Make the runtime libraries findable by programs built with our compilers.  In a build
+    # sandbox, which is Linux whatever the host, the loader configuration from
+    # `toolchain_sources()` does that.
+    if build_sandbox_prefix === nothing
+        if Sys.iswindows()
+            insert_PATH!(env, :PRE, [joinpath(deployed_prefix, "lib")]; varname="PATH", pathsep=";")
+        elseif Sys.isapple()
+            insert_PATH!(env, :PRE, [joinpath(deployed_prefix, "lib")]; varname="DYLD_FALLBACK_LIBRARY_PATH")
+        else
+            insert_PATH!(env, :PRE, runtime_library_dirs(toolchain, deployed_prefix); varname="LD_LIBRARY_PATH")
+        end
     end
     return env
 end
