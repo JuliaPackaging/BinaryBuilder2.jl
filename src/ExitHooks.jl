@@ -67,6 +67,23 @@ function Base.atexit(eh::ExitHooks; exit_process::Bool=true)
                 exit(1)
             end
         end
+        if length(meta.package_hash_list) != length(meta.package_hash_list_used)
+            message = strip("""
+            Not all package hashes provided were used:
+            Depot path: $(meta.universe.depot_path)
+            Provided: $(meta.package_hash_list)
+            Consumed: $(meta.package_hash_list_used)
+
+            A package hash is used when its package is packaged from at least one extraction
+            whose build was not skipped.
+            Use JULIA_DEBUG=BinaryBuilder2 to investigate.
+            """)
+            @error(message)
+
+            if exit_process
+                exit(1)
+            end
+        end
     end
     empty!(eh.build_metas)
 end

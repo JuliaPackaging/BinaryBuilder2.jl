@@ -10,7 +10,8 @@ const BUILD_HELP = (
                              [--universe=<name>] [--deploy=<org>] [--register[=<url>]]
                              [--archive-dir=<dir>] [--dry-run=<tags>]
                              [--disable-caches=<list> [--build-hashes=<list>]
-                             [--registry-hashes=<list>] [--trace-file=<path>]
+                             [--package-hashes=<list>] [--registry-hashes=<list>]
+                             [--trace-file=<path>]
 
     Options:
         targets                   By default `build_tarballs.jl` will build a tarball for every
@@ -90,6 +91,15 @@ const BUILD_HELP = (
                                   builds not identified by this list of hashes to be skipped.
                                   To determine what build hashes to use, do a dry-run build and
                                   use `spec_hash(::BuildConfig)`.
+
+        --package-hashes=<hash>   A comma-separated list of package hashes to package; causes all
+                                  packages not identified by this list of hashes to be skipped.
+                                  A selected package is packaged from those of its extractions
+                                  whose builds were not skipped, so together with
+                                  `--build-hashes`, it packages a JLL with only the selected
+                                  builds.  Without it, a package with any skipped build is
+                                  skipped.  To determine what package hashes to use, do a dry-run
+                                  build and use `spec_hash(::PackageConfig)`.
 
         --registry-hashes=<list>  A comma-separated list of `<name>=<tree hash>` pairs, pinning
                                   each named registry to the snapshot with that git tree hash,
@@ -231,6 +241,10 @@ function parse_build_tarballs_args(ARGS::Vector{String})
     if build_hash_set
         parsed_kwargs[:build_hash_list] = MultiHash.(split(build_hashes, ","))
     end
+    package_hash_set, package_hashes = extract_flag!(ARGS, "--package-hashes", nothing)
+    if package_hash_set
+        parsed_kwargs[:package_hash_list] = MultiHash.(split(package_hashes, ","))
+    end
 
     # Registry snapshot selection
     registry_hashes_set, registry_hashes = extract_flag!(ARGS, "--registry-hashes", nothing)
@@ -318,6 +332,13 @@ struct BuildMeta <: AbstractBuildMeta
     build_hash_list::Set{MultiHash}
     build_hash_list_used::Set{MultiHash}
 
+    # Likewise, we can select which packages to package by their content hash (see
+    # `spec_hash(::PackageConfig)`).  A selected package is packaged from those of its
+    # extractions that were not skipped, which allows packaging a JLL from a subset of its
+    # builds, selected with `build_hash_list`.
+    package_hash_list::Set{MultiHash}
+    package_hash_list_used::Set{MultiHash}
+
     # The universe we register into and deploy from
     universe::Universe
 
@@ -352,6 +373,7 @@ struct BuildMeta <: AbstractBuildMeta
                         disabled_caches = Set{String}(),
                         dry_run = Set{String}(),
                         build_hash_list = Set{MultiHash}(),
+                        package_hash_list = Set{MultiHash}(),
                         trace_file::Union{AbstractString,Nothing} = nothing,
                         register::Union{Bool,AbstractString} = false,
                         registry_hashes::AbstractDict{<:AbstractString,<:AbstractString} = Dict{String,String}(),
@@ -456,6 +478,8 @@ struct BuildMeta <: AbstractBuildMeta
             verbose,
             debug_modes,
             Set{MultiHash}(build_hash_list),
+            Set{MultiHash}(),
+            Set{MultiHash}(package_hash_list),
             Set{MultiHash}(),
             universe,
             something(build_cache, load_cache()),
@@ -617,6 +641,32 @@ function should_skip(config::PackageConfig, verbose::Bool)
             @debug("Dry-run packaging", config)
         end
         return true
+    end
+
+    if !isempty(meta.package_hash_list)
+        package_hash = spec_hash(config)
+        if package_hash ∉ meta.package_hash_list
+            if verbose
+                @info("Hash-skipped packaging", config, package_hash)
+            else
+                @debug("Hash-skipped packaging", config, package_hash)
+            end
+            return true
+        end
+
+        # A selected package is packaged from its extractions that were not skipped; it
+        # only counts as used if there are any.
+        if isempty(packaged_extractions(config))
+            @warn("Hash-selected packaging has no extractions that were not skipped", config, package_hash)
+            return true
+        end
+        push!(meta.package_hash_list_used, package_hash)
+        if verbose
+            @info("Hash-selected packaging", config, package_hash)
+        else
+            @debug("Hash-selected packaging", config, package_hash)
+        end
+        return false
     end
 
     # If any extractions were skipped, we skip ourselves too

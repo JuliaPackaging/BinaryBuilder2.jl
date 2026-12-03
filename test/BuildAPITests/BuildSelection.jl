@@ -1,5 +1,5 @@
-using BinaryBuilder2, Test, SHA
-import BinaryBuilder2: get_target_spec, spec_hash, BuildCacheExtractEntry
+using BinaryBuilder2, Test, SHA, TOML
+import BinaryBuilder2: get_target_spec, spec_hash, BuildCacheExtractEntry, jll_dir
 
 if !isdefined(@__MODULE__, :TestingUtils)
     include(joinpath(pkgdir(BinaryBuilder2), "test", "TestingUtils.jl"))
@@ -43,6 +43,29 @@ multi_stage_build = joinpath(build_examples_dir, "multi_stage_build.jl")
     # Next, ensure that `libstring` was not packaged, since it has skipped elements
     @test filtered_meta["libstring"].status == :skipped
 
+    # Selecting packages by their hashes packages them from the selected builds alone; the
+    # hashes don't depend on which builds were skipped.  `libstring_headers` has an
+    # `AnyPlatform` extraction from each build, of which the one with the lowest hash is
+    # kept, so its build is selected too.
+    package_names = ("libstring", "libstring_headers")
+    package_hash_list = [spec_hash(meta[name].config) for name in package_names]
+    selected_extractions = [er for name in package_names for er in collect_extractions(meta[name])
+                            if er.config.platform isa AnyPlatform || should_build_target(er.config.platform)]
+    partial_build_hash_list = unique([spec_hash(er.config.build.config) for er in selected_extractions])
+    partial_meta = BuildMeta(; verbose=false, build_hash_list=partial_build_hash_list, package_hash_list)
+    run_build_tarballs(partial_meta, multi_stage_build)
+    for name in package_names
+        @test partial_meta[name].status == :success
+        @test spec_hash(partial_meta[name].config) == spec_hash(meta[name].config)
+    end
+    @test partial_meta["cxx_string_abi"].status == :skipped
+    artifacts_toml = TOML.parsefile(joinpath(jll_dir(partial_meta["libstring"]), "Artifacts.toml"))
+    artifact_platforms = Set((e["arch"], e["libc"]) for entries in values(artifacts_toml) for e in entries if !get(e, "lazy", false))
+    selected_platforms = Set((arch(er.config.platform), libc(er.config.platform)) for er in collect_extractions(meta["libstring"])
+                             if spec_hash(er.config.build.config) ∈ partial_build_hash_list)
+    @test artifact_platforms == selected_platforms
+    @test isempty(setdiff(Set(package_hash_list), partial_meta.package_hash_list_used))
+
     # Now, let's pretend that we're Yggdrasil; two separate workers have built and sent
     # us each an `BuildCacheExtractEntry` (and extract config hash), which is precisely
     # what is needed for BB2 to consider a build as previously successfully built.
@@ -78,6 +101,11 @@ multi_stage_build = joinpath(build_examples_dir, "multi_stage_build.jl")
     failing_meta = BuildMeta(; verbose=false, build_hash_list=[SHA1Hash(sha1(""))])
     run_build_tarballs(failing_meta, multi_stage_build)
     @test_logs (:error, r"Not all build hashes provided were used") match_mode=:any Base.atexit(BinaryBuilder2.get_exit_hooks(); exit_process=false)
+
+    # Likewise for a package hash that never gets selected
+    failing_meta = BuildMeta(; verbose=false, build_hash_list=[SHA1Hash(sha1(""))], package_hash_list=[SHA1Hash(sha1(""))])
+    run_build_tarballs(failing_meta, multi_stage_build)
+    @test_logs (:error, r"Not all package hashes provided were used") match_mode=:any Base.atexit(BinaryBuilder2.get_exit_hooks(); exit_process=false)
 
     # Do the same thing, but out-of-process, to ensure that the `atexit()` hook actually
     # causes the process to exit with a nonzero exit code, rather than just logging an error.

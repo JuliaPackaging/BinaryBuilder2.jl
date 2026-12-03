@@ -38,6 +38,9 @@ struct PackageConfig
     # It runs after the JLL's `artifact_dir` and product paths are set, so it may refer to them.
     init_block::Union{Nothing,String}
 
+    # Our spec hash (see `spec_hash(::PackageConfig)`)
+    spec_hash::SHA1Hash
+
     function PackageConfig(extractions::Dict{String,Vector{ExtractResult}};
                            jll_name::AbstractString = default_jll_name(extractions),
                            version_series::VersionNumber = default_jll_version_series(extractions),
@@ -83,19 +86,23 @@ struct PackageConfig
             throw(ArgumentError("Invalid `duplicate_extraction_handling` value, must be one of: $(valid_deh_values)"))
         end
 
-        # Check to make sure we don't have "duplicate extractions" listed here:
+        # Check to make sure we don't have "duplicate extractions" listed here.  Of the
+        # extractions for a platform, the one with the lowest `spec_hash` is kept, so the
+        # choice doesn't depend on which builds were skipped.
         for (name, extract_results) in extractions
             duplicate_extractions = ExtractResult[]
             unique_extractions = Dict{AbstractPlatform,ExtractResult}()
-            for extract_result in extract_results
+            for extract_result in sort(extract_results; by = er -> string(spec_hash(er.config)))
                 # If this extract result's platform is already in `unique_extractions`,
                 # we push it onto `duplicate_extractions` according to our handling behavior
                 if extract_result.config.platform ∈ keys(unique_extractions)
                     if duplicate_extraction_handling == :ignore_all
                         # If ignoring, do nothing
                     elseif duplicate_extraction_handling == :ignore_identical
-                        # If ignoring identical, only push if not identical
-                        if unique_extractions[extract_result.config.platform].artifact != extract_result.artifact && extract_result.artifact !== nothing
+                        # If ignoring identical, only push if not identical; an extraction
+                        # that was skipped has no artifact to compare.
+                        kept_artifact = unique_extractions[extract_result.config.platform].artifact
+                        if kept_artifact !== nothing && extract_result.artifact !== nothing && kept_artifact != extract_result.artifact
                             push!(duplicate_extractions, extract_result)
                         end
                     else
@@ -120,7 +127,10 @@ struct PackageConfig
         meta = AbstractBuildMeta(extractions)
         version = next_jll_version(meta.universe, "$(jll_name)_jll", version_series)
 
-        return new(jll_name, version, extractions, extra_deps, string(julia_compat), string(augment_platform_block), init_block)
+        julia_compat = string(julia_compat)
+        augment_platform_block = string(augment_platform_block)
+        hash = package_spec_hash(jll_name, extractions, extra_deps, julia_compat, augment_platform_block, init_block)
+        return new(jll_name, version, extractions, extra_deps, julia_compat, augment_platform_block, init_block, hash)
     end
 end
 
@@ -160,6 +170,51 @@ end
 
 AbstractBuildMeta(config::PackageConfig) = AbstractBuildMeta(config.named_extractions)
 AbstractBuildMeta(named_extractions::Dict{String,Vector{ExtractResult}}) = AbstractBuildMeta(first(first(values(named_extractions))))
+
+"""
+    spec_hash(config::PackageConfig)
+
+The content hash of a package: of its name, its packaging options and the
+`spec_hash(::ExtractConfig)` of each of its extractions, whether or not its build was
+skipped, so that a dry run computes the same hash.  It leaves out the JLL version, which
+depends on the versions that the universe already holds.  Select packages by this hash
+with `--package-hashes` (see `BuildMeta`).
+"""
+BinaryBuilderSources.spec_hash(config::PackageConfig) = config.spec_hash
+
+function package_spec_hash(name::AbstractString, named_extractions::Dict{String,Vector{ExtractResult}},
+                           extra_deps::Vector{PackageSpec}, julia_compat::String,
+                           augment_platform_block::String, init_block::Union{Nothing,String})
+    hash_buffer = IOBuffer()
+    println(hash_buffer, "[package_metadata]")
+    println(hash_buffer, "  name = $(name)")
+    println(hash_buffer, "  julia_compat = $(julia_compat)")
+    println(hash_buffer, "  augment_platform_block_hash = $(SHA1Hash(sha1(augment_platform_block)))")
+    println(hash_buffer, "  init_block_hash = $(init_block === nothing ? nothing : SHA1Hash(sha1(init_block)))")
+    println(hash_buffer, "  extra_deps = $(sort([string(dep.name) for dep in extra_deps]))")
+    println(hash_buffer, "[extractions]")
+    for extraction_name in sort(collect(keys(named_extractions)))
+        extract_hashes = sort([string(spec_hash(er.config)) for er in named_extractions[extraction_name]])
+        println(hash_buffer, "  $(extraction_name) = $(extract_hashes)")
+    end
+    hash_buffer = String(take!(hash_buffer))
+    @debug("PackageConfig hash buffer:\n$(hash_buffer)")
+    return SHA1Hash(sha1(hash_buffer))
+end
+
+# The extractions that `package!()` packages: those that were not skipped, leaving out
+# names with none.  Only a package selected by its hash gets packaged while some of its
+# extractions were skipped (see `should_skip(::PackageConfig)`).
+function packaged_extractions(config::PackageConfig)
+    named_extractions = Dict{String,Vector{ExtractResult}}()
+    for (name, extractions) in config.named_extractions
+        extractions = filter(er -> er.status != :skipped, extractions)
+        if !isempty(extractions)
+            named_extractions[name] = extractions
+        end
+    end
+    return named_extractions
+end
 
 # We allow overriding the name, but default to the destination the extraction
 # was aimed at, which is what the check in `PackageConfig` compares against.
@@ -436,9 +491,11 @@ end
         return result
     end
 
+    packaged = packaged_extractions(config)
+
     # Merge all our timer outputs into a single, final, timer output.
     to = TimerOutput()
-    for (_, extractions) in config.named_extractions
+    for (_, extractions) in packaged
         for extraction in extractions
             merge!(to, extraction.config.to)
         end
@@ -446,10 +503,10 @@ end
 
     with_trace(meta, "bb2.package_phase"; to, timer_name="package", args=(jll_name=config.name,)) do
         builds = with_trace(meta, "bb2.jll_build_infos"; to=nothing) do; vcat(
-            ([JLLBuildInfo(name, extraction, config.extra_deps; config.julia_compat, init_def = config.init_block) for extraction in extractions] for (name, extractions) in config.named_extractions)...,
+            ([JLLBuildInfo(name, extraction, config.extra_deps; config.julia_compat, init_def = config.init_block) for extraction in extractions] for (name, extractions) in packaged)...,
         ); end
         with_trace(meta, "bb2.audit_package"; to=nothing) do
-            audit_package!(config.name, config.julia_compat, config.named_extractions)
+            audit_package!(config.name, config.julia_compat, packaged)
         end
         jll = JLLInfo(;
             name = config.name,
