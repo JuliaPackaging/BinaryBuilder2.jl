@@ -480,12 +480,38 @@ import Sandbox: SandboxConfig
 # The rootfs that builds run in, for the build's host platform
 build_rootfs(config::BuildConfig) = Sandbox.debian_rootfs(; platform=get_host_target_spec(config).platform.host)
 
-# A new persist directory for a build, which is removed at exit at the latest.  Within a
-# sandbox (as on Yggdrasil's CI agents), it goes where `SANDBOX_PERSISTENCE_DIR` says.
+# For each directory that `Sandbox.scratch_persist_dir()` used, the one that builds keep
+# their persist directories in instead: itself, or `tempdir()` if overlays don't work there
+const persist_parents = Dict{String,String}()
+const persist_parents_lock = ReentrantLock()
+
+# A new persist directory for a build, for the caller to remove.  It goes where
+# `Sandbox.scratch_persist_dir()` puts it (`SANDBOX_PERSISTENCE_DIR`, as on Yggdrasil's CI
+# agents, or the depot), unless overlays can't keep their changes there, as on ZFS: then
+# in `tempdir()`.  On macOS, it holds a disk image, which works on any filesystem.
 function new_persist_dir()
     dir = Sandbox.scratch_persist_dir()
-    push!(get_exit_hooks().persist_dirs, dir)
-    return dir
+    Sys.islinux() || return dir
+    preferred = dirname(dir)
+    parent = try
+        # The probe runs the native rootfs, which needs no interpreter registered
+        @lock persist_parents_lock get!(persist_parents, preferred) do
+            if Sandbox.probe_persist(preferred)
+                preferred
+            elseif Sandbox.probe_persist(tempdir())
+                @warn("Overlays don't work in $(preferred), keeping the state of builds in $(tempdir()) instead")
+                tempdir()
+            else
+                error("Overlays don't work in $(preferred) nor in $(tempdir()); set `SANDBOX_PERSISTENCE_DIR` to a directory on a filesystem that supports them (not ZFS or overlayfs)")
+            end
+        end
+    catch
+        rm(dir)
+        rethrow()
+    end
+    parent == preferred && return dir
+    rm(dir)
+    return mktempdir(parent; cleanup=false)
 end
 
 """
@@ -522,11 +548,9 @@ function SandboxConfig(config::BuildConfig,
     )
 end
 
-# The command that runs `cmd` in `config`'s sandbox, with the command's output going to the
-# returned `OutputCollector` (and from there to `log_io`, and to `stdout` if `verbose`).
-function sandbox_and_collector(log_io::IO, config::SandboxConfig, cmd::Cmd; verbose::Bool = false)
-    Sandbox.register_multiarch(config)
-    sandbox_cmd = Sandbox.command(config, ignorestatus(cmd))
+# Pipes for the output of a sandbox, and the `OutputCollector` that sends what it writes to
+# them to `log_io`, and to `stdout` if `verbose`.
+function output_collector(log_io::IO; verbose::Bool = false)
     pipes = Dict("stdout" => PipeEndpoint(), "stderr" => PipeEndpoint())
     styles = Dict("stderr" => :red)
     outputs = IO[log_io]
@@ -538,7 +562,7 @@ function sandbox_and_collector(log_io::IO, config::SandboxConfig, cmd::Cmd; verb
         outputs,
         styles,
     )
-    return pipeline(sandbox_cmd; stdout=pipes["stdout"], stderr=pipes["stderr"]), collector
+    return pipes, collector
 end
 
 function runshell(config::BuildConfig; verbose::Bool = AbstractBuildMeta(config).verbose, shell::Cmd = `/bin/bash`)
@@ -551,19 +575,41 @@ function runshell(config::BuildConfig; verbose::Bool = AbstractBuildMeta(config)
     end
 end
 
-# Run `cmd`, a command from `Sandbox.command()`, and return its status: `:success`,
-# `:failed`, or `:errored` along with the exception if it couldn't be run.
-function run_trycatch(cmd::Base.AbstractCmd)
+# Run `cmd` in the sandbox `config` and return its status: `:success`, `:failed`, or
+# `:errored` along with the exception if it couldn't be run.  An interrupt propagates, once
+# the sandbox has stopped and its persist directory can be removed.
+function run_trycatch(config::SandboxConfig, cmd::Cmd; stdout::IO, stderr::IO)
     local run_status
     run_exception = nothing
     run_backtrace = nothing
+    process = nothing
     try
-        if success(run(cmd))
+        Sandbox.register_multiarch(config)
+        # `stdin` is closed while precompiling
+        stdin = isopen(Base.stdin) ? Base.stdin : devnull
+        process = run(pipeline(Sandbox.command(config, ignorestatus(cmd)); stdin, stdout, stderr); wait=false)
+        if success(process)
             run_status = :success
         else
             run_status = :failed
         end
     catch e
+        if process === nothing
+            # Nothing will write to them, so end them for their readers
+            close(stdout)
+            close(stderr)
+        elseif process_running(process)
+            # The launcher passes SIGTERM on and waits for the sandbox to exit.  One that
+            # ignores it, or another interrupt, gets it killed along with the launcher,
+            # though the launcher can't wait for it then.
+            kill(process)
+            try
+                timedwait(() -> process_exited(process), 10)
+            finally
+                process_exited(process) || kill(process, Base.SIGKILL)
+                wait(process)
+            end
+        end
         isa(e, InterruptException) && rethrow()
         run_status = :errored
         run_exception = e
@@ -632,77 +678,83 @@ end
     end
     # Where the changes of the build go, for the extractions to see; the `BuildResult` owns it
     persist = new_persist_dir()
-    sandbox_cmd, collector = sandbox_and_collector(
-        build_log_io, SandboxConfig(config, mounts; persist, verbose),
-        `$(metadir_prefix())/build_script.sh`;
-        verbose,
-    )
-
+    local result
     try
-        if "build-start" ∈ debug_modes
-            @warn("Launching debug shell")
-            runshell(config; verbose)
-        end
+        pipes, collector = output_collector(build_log_io; verbose)
 
-        with_trace(config, "bb2.build_script"; timer_name="build", args=(script="build_script.sh",)) do
-            run_status, run_exception, run_backtrace = run_trycatch(sandbox_cmd)
-        end
+        try
+            if "build-start" ∈ debug_modes
+                @warn("Launching debug shell")
+                runshell(config; verbose)
+            end
 
-        if run_status != :success && verbose
-            @error("Build failed", run_status, exception=(run_exception, run_backtrace))
-        end
-        with_trace(config, "bb2.wait_build_collector") do
-            wait(collector)
-        end
-    catch e
-        run_status = :errored
-        run_exception = e
-        if verbose
-            @error("Build failed (internal error)", run_status, exception=(run_exception, run_backtrace))
-        end
-    end
-    
-    build_log = String(take!(build_log_io))
+            with_trace(config, "bb2.build_script"; timer_name="build", args=(script="build_script.sh",)) do
+                run_status, run_exception, run_backtrace = run_trycatch(
+                    SandboxConfig(config, mounts; persist, verbose), `$(metadir_prefix())/build_script.sh`;
+                    stdout=pipes["stdout"], stderr=pipes["stderr"],
+                )
+            end
 
-    # Generate "log" artifact that will later be packaged up.
-    log_artifact_hash = with_trace(config, "bb2.build_log_artifact") do; in_universe(meta.universe) do env
-        Pkg.Artifacts.create_artifact() do artifact_dir
-            open(joinpath(artifact_dir, "$(config.src_name)-build.log"); write=true) do io
-                write(io, build_log)
+            if run_status != :success && verbose
+                @error("Build failed", run_status, exception=(run_exception, run_backtrace))
+            end
+            with_trace(config, "bb2.wait_build_collector") do
+                wait(collector)
+            end
+        catch e
+            run_status = :errored
+            run_exception = e
+            if verbose
+                @error("Build failed (internal error)", run_status, exception=(run_exception, run_backtrace))
             end
         end
-    end; end
-    log_artifact_hash = SHA1Hash(log_artifact_hash)
 
-    # Parse out the environment from the build
-    if run_status != :errored
-        env = with_trace(config, "bb2.parse_metadir_env") do
-            parse_metadir_env(config, mounts, persist)
+        build_log = String(take!(build_log_io))
+
+        # Generate "log" artifact that will later be packaged up.
+        log_artifact_hash = with_trace(config, "bb2.build_log_artifact") do; in_universe(meta.universe) do env
+            Pkg.Artifacts.create_artifact() do artifact_dir
+                open(joinpath(artifact_dir, "$(config.src_name)-build.log"); write=true) do io
+                    write(io, build_log)
+                end
+            end
+        end; end
+        log_artifact_hash = SHA1Hash(log_artifact_hash)
+
+        # Parse out the environment from the build
+        if run_status != :errored
+            env = with_trace(config, "bb2.parse_metadir_env") do
+                parse_metadir_env(config, mounts, persist)
+            end
+        else
+            env = Dict{String,String}()
         end
-    else
-        env = Dict{String,String}()
-    end
 
-    # Try to capture the ccache statslog written to the metadir
-    ccache_log_artifact_hash = nothing
-    if run_status != :errored
-        ccache_log_artifact_hash = with_trace(config, "bb2.ccache_log_artifact") do
-            store_ccache_log_artifact(meta.universe, read_metadir_ccache_statslog(config, mounts, persist))
+        # Try to capture the ccache statslog written to the metadir
+        ccache_log_artifact_hash = nothing
+        if run_status != :errored
+            ccache_log_artifact_hash = with_trace(config, "bb2.ccache_log_artifact") do
+                store_ccache_log_artifact(meta.universe, read_metadir_ccache_statslog(config, mounts, persist))
+            end
         end
-    end
 
-    result = BuildResult(
-        config,
-        run_status,
-        run_exception,
-        persist,
-        mounts,
-        log_artifact_hash,
-        env,
-        ccache_log_artifact_hash,
-        srcs_records,
-        dep_versions,
-    )
+        result = BuildResult(
+            config,
+            run_status,
+            run_exception,
+            persist,
+            mounts,
+            log_artifact_hash,
+            env,
+            ccache_log_artifact_hash,
+            srcs_records,
+            dep_versions,
+        )
+    catch
+        # Not owned by a `BuildResult` yet, and the sandbox has stopped
+        Sandbox.remove_persist(persist)
+        rethrow()
+    end
     meta.builds[config] = result
 
     if "build-stop" ∈ debug_modes || ("build-error" ∈ debug_modes && run_status != :success)

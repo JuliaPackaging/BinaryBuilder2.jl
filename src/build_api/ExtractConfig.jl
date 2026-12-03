@@ -351,13 +351,12 @@ end
         in_universe(meta.universe) do env
             artifact_hash = Pkg.Artifacts.create_artifact() do artifact_dir
                 mktempdir() do scratch_dir
-                    sandbox_cmd, collector = sandbox_and_collector(
-                        extract_log_io, SandboxConfig(config, artifact_dir; verbose, scratch_dir),
-                        `$(metadir_prefix())/extract_script.sh`;
-                        verbose,
-                    )
+                    pipes, collector = output_collector(extract_log_io; verbose)
                     with_trace(config, "bb2.extract_script"; args=(script="extract_script.sh",)) do
-                        run_status, run_exception = run_trycatch(sandbox_cmd)
+                        run_status, run_exception = run_trycatch(
+                            SandboxConfig(config, artifact_dir; verbose, scratch_dir), `$(metadir_prefix())/extract_script.sh`;
+                            stdout=pipes["stdout"], stderr=pipes["stderr"],
+                        )
                     end
                 end
 
