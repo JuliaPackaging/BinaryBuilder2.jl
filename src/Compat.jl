@@ -56,8 +56,9 @@ function compilers_to_toolchains(compilers::Vector{Symbol})
     return target_toolchains, host_toolchains
 end
 
-# Map BinaryBuilder1 syntax to BB2 syntax
-function BinaryBuilder2.build_tarballs(ARGS::Vector{String}, src_name::String, src_version, sources, script, platforms, products, dependencies; julia_compat::String = "1.6", augment_platform_block::String = "", init_block::Union{Nothing,String} = nothing, compilers::Vector{Symbol} = [:c], @nospecialize(kwargs...))
+# Map BinaryBuilder1 syntax to BB2 syntax.  BinaryBuilder1's `preferred_gcc_version` becomes
+# `gcc_version`, for its major version only; other BinaryBuilder1 keyword arguments are ignored.
+function BinaryBuilder2.build_tarballs(ARGS::Vector{String}, src_name::String, src_version, sources, script, platforms, products, dependencies; julia_compat::String = "1.6", augment_platform_block::String = "", init_block::Union{Nothing,String} = nothing, compilers::Vector{Symbol} = [:c], preferred_gcc_version::Union{Nothing,VersionNumber} = nothing, @nospecialize(kwargs...))
     # Separate out the dependencies into target dependencies and host dependencies
     target_dependencies = []
     target_build_time_dependencies = []
@@ -76,6 +77,7 @@ function BinaryBuilder2.build_tarballs(ARGS::Vector{String}, src_name::String, s
     end
 
     target_toolchains, host_toolchains = compilers_to_toolchains(compilers)
+    gcc_version = preferred_gcc_version === nothing ? nothing : VersionSpec(string(preferred_gcc_version.major))
 
     return build_tarballs(;
         src_name,
@@ -90,6 +92,7 @@ function BinaryBuilder2.build_tarballs(ARGS::Vector{String}, src_name::String, s
         target_toolchains,
         host_toolchains,
         julia_compat,
+        gcc_version,
         augment_platform_block,
         init_block,
     )

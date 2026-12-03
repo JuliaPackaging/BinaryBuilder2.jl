@@ -189,6 +189,11 @@ end
         @test meta["SSW"].status == :skipped
         ssw_config = only(c for c in keys(meta.packagings) if c.name == "SSW")
         @test ssw_config.init_block == "ENV[\"SSW_ARTIFACT_DIR\"] = artifact_dir\n"
+        # `preferred_gcc_version = v"6"` selects GCC 6 for the host and target toolchains
+        ssw_build = only(c for c in keys(meta.builds) if c.src_name == "SSW")
+        for spec in ssw_build.target_specs, tc in filter(tc -> isa(tc, CToolchain), spec.toolchains)
+            @test BinaryBuilder2.BinaryBuilderToolchains.get_jll(tc, "GCC_jll").package.version.major == 6
+        end
 
         # Ensure that `compilers` gets mapped to the appropriate toolchains
         target_toolchains, host_toolchains = BinaryBuilder2.Compat.compilers_to_toolchains([:c])

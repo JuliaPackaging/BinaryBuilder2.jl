@@ -12,7 +12,8 @@ default_host() = Platform(arch(HostPlatform()), "linux")
                            host_dependencies = [],
                            target_dependencies = [],
                            target_build_time_dependencies = [],
-                           cross_compiler = false)
+                           cross_compiler = false,
+                           gcc_version = nothing)
 
 A convenience function that creates a vector of `BuildTargetSpec` objects in
 one of two forms, either a `host` and `target` pair, or if `cross_compiler` is
@@ -21,13 +22,21 @@ Naming](@ref) doc page for the confusing terminology around these names.
 
 In particular, `host_toolchains` and `host_dependencies` will always be for
 things that run on the current build machine.
+
+A `gcc_version` other than `nothing` is given to every platformless `CToolchain()` in
+`host_toolchains` and `target_toolchains` that doesn't set its own.
 """
 function make_target_spec_plan(;host_toolchains::Vector = [CToolchain(), HostToolsToolchain()],
                                 target_toolchains::Vector = [CToolchain()],
                                 host_dependencies::Vector = [],
                                 target_dependencies::Vector = [],
                                 target_build_time_dependencies::Vector = [],
-                                cross_compiler::Bool = false)
+                                cross_compiler::Bool = false,
+                                gcc_version = nothing)
+    if gcc_version !== nothing
+        host_toolchains = apply_gcc_version(host_toolchains, gcc_version)
+        target_toolchains = apply_gcc_version(target_toolchains, gcc_version)
+    end
     host_toolchains = Vector{PlatformlessWrapper{<:AbstractToolchain}}(host_toolchains)
     target_toolchains = Vector{PlatformlessWrapper{<:AbstractToolchain}}(target_toolchains)
     host_dependencies = Vector{ConvenienceSource}(host_dependencies)

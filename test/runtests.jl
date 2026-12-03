@@ -20,6 +20,7 @@ testsuite = Dict{String,Expr}(
     "Universes" => include_test("UniversesTests.jl"),
     "AccessToken" => include_test("AccessTokenTests.jl"),
     "PackageAudit" => include_test("PackageAuditTests.jl"),
+    "GCCVersion" => include_test("GCCVersionTests.jl"),
     "BuildAPI" => include_test("BuildAPITests.jl"),
     "BuildAPI/LowLevelBuild" => include_test("BuildAPITests/LowLevelBuildTests.jl"),
     "BuildAPI/Convenience" => include_test("BuildAPITests/ConvenienceTests.jl"),

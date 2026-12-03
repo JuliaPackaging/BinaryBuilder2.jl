@@ -120,21 +120,25 @@ const acceptable_statuses = (:success, :skipped, :cached)
                         ignore_meta_target_list::Bool = false,
                         package_jll::Bool = true,
 
+                        # The Julia versions the generated JLLs support (their `[compat]`
+                        # entry for `julia`).  It also picks the default `gcc_version`.
+                        julia_compat::AbstractString = DEFAULT_JULIA_COMPAT,
+
                         # Toolchain arguments; note that these are ignored
-                        # if `spec_generator` is specified.
+                        # if `build_spec_generator` is specified.
                         target_toolchains::Vector = [CToolchain(), CMakeToolchain()],
                         host_toolchains::Vector = [CToolchain(), CMakeToolchain(), HostToolsToolchain()],
                         target_dependencies::Vector = [],
                         target_build_time_dependencies::Vector = [],
                         host_dependencies::Vector = [],
-                        build_spec_generator::Function = default_build_spec_generator(;
-                            target_toolchains,
-                            host_toolchains,
-                            target_dependencies,
-                            target_build_time_dependencies,
-                            host_dependencies,
-                            cross_compiler = isa(first(platforms), CrossPlatform)
-                        ),
+                        # The GCC version (and so libstdc++, libgcc, etc.) of every `CToolchain()`
+                        # above, host and target, that doesn't set its own: a major version such as
+                        # `14` (or `"14"`, `v"14"`, `VersionSpec("14")`).  By default, the newest GCC
+                        # whose libstdc++ every Julia that `julia_compat` admits can load, see
+                        # `default_gcc_version()`.
+                        gcc_version = nothing,
+                        # Defaults to `default_build_spec_generator()` of the arguments above.
+                        build_spec_generator::Union{Nothing,Function} = nothing,
                         
                         # Which audit passes run over each extraction: an `AuditConfig`, or a
                         # function mapping an extraction's platform to one.  An `ExtractSpec`'s
@@ -151,6 +155,26 @@ const acceptable_statuses = (:success, :skipped, :cached)
 
     try
     @ensure_all_kwargs_consumed_header()
+    if build_spec_generator === nothing
+        if gcc_version === nothing
+            if needs_gcc_version(target_toolchains) || needs_gcc_version(host_toolchains)
+                gcc_version = default_gcc_version(julia_compat)
+            end
+        else
+            gcc_version = gcc_versionspec(gcc_version)
+        end
+        build_spec_generator = default_build_spec_generator(;
+            target_toolchains,
+            host_toolchains,
+            target_dependencies,
+            target_build_time_dependencies,
+            host_dependencies,
+            cross_compiler = isa(first(platforms), CrossPlatform),
+            gcc_version,
+        )
+    elseif gcc_version !== nothing
+        throw(ArgumentError("`gcc_version` applies only to the default `build_spec_generator`; set `gcc_version` on the `CToolchain`s that yours creates"))
+    end
     # Ensure that our vectors can be properly typed
     sources = Vector{AbstractSource}(sources)
     target_dependencies = Vector{ConvenienceSource}(target_dependencies)
@@ -259,7 +283,6 @@ const acceptable_statuses = (:success, :skipped, :cached)
 
         # Fail early if this platform's binaries can't be packaged with the JLL's `julia_compat`
         if build_error === nothing && package_jll
-            julia_compat = get(kwargs, :julia_compat, DEFAULT_JULIA_COMPAT)
             for (jll_name, extract_names) in jll_extraction_map
                 named = Dict(n => [build_extract_results[n]] for n in extract_names if haskey(build_extract_results, n))
                 isempty(named) && continue
@@ -322,6 +345,7 @@ const acceptable_statuses = (:success, :skipped, :cached)
                 Dict(name => extract_results[name] for name in jll_extraction_map[jll_name]);
                 jll_name,
                 extra_deps,
+                julia_compat,
                 kwargs...,
             )
             if package_jll
