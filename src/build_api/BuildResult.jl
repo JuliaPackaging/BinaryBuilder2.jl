@@ -143,9 +143,7 @@ function sandbox_read(config::BuildConfig, mounts::Dict{String,Sandbox.Mount}, p
         throw(ArgumentError("Unable to find a `cat` executable within the rootfs?!"))
     end
 
-    Sandbox.register_multiarch(sandbox_config)
-    cmd = pipeline(Sandbox.command(sandbox_config, ignorestatus(`$(cat_path) $(filepath)`)); stdout, stderr)
-    status, exception = run_trycatch(cmd)
+    status, exception = run_trycatch(sandbox_config, `$(cat_path) $(filepath)`; stdout, stderr)
     if exception !== nothing
         throw(exception)
     end
