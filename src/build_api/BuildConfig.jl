@@ -481,14 +481,9 @@ import Sandbox: SandboxConfig
 build_rootfs(config::BuildConfig) = Sandbox.debian_rootfs(; platform=get_host_target_spec(config).platform.host)
 
 # A new persist directory for a build, which is removed at exit at the latest.  Within a
-# sandbox (as on Yggdrasil's CI agents), the sandbox's own root can't hold the changes of
-# an overlay, so it goes in the directory that `SANDBOX_PERSISTENCE_DIR` names.
+# sandbox (as on Yggdrasil's CI agents), it goes where `SANDBOX_PERSISTENCE_DIR` says.
 function new_persist_dir()
-    dir = if haskey(ENV, "SANDBOX_PERSISTENCE_DIR")
-        mktempdir(abspath(ENV["SANDBOX_PERSISTENCE_DIR"]); cleanup=false)
-    else
-        Sandbox.scratch_persist_dir()
-    end
+    dir = Sandbox.scratch_persist_dir()
     push!(get_exit_hooks().persist_dirs, dir)
     return dir
 end
