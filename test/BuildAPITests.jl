@@ -304,6 +304,7 @@ end
         nothing,
         nothing,
         Dict{String,Sandbox.Mount}(),
+        nothing,
         failing_build_result.log_artifact,
         Dict{String,String}(),
         dummy_ccache_artifact,
