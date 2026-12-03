@@ -20,10 +20,12 @@ mutable struct BuildResult
     # This generally denotes a bug.
     exception::Union{Nothing,Exception}
 
-    # The executor and mounts used to run the build (also used to run the extraction)
-    # These do not exist when we're restored from a cached build output.
-    exe::Union{Nothing,SandboxExecutor}
-    mounts::Dict{String,MountInfo}
+    # The persist directory and mounts used to run the build (also used to run the
+    # extraction).  These do not exist when we're restored from a cached build output.
+    persist::Union{Nothing,String}
+    mounts::Dict{String,Sandbox.Mount}
+    # The deployed metadir that the build ran with, which the extractions start from
+    metadir::Union{Nothing,String}
 
     # Log from the build
     log_artifact::Union{Nothing,SHA1Hash}
@@ -46,8 +48,9 @@ mutable struct BuildResult
     function BuildResult(config::BuildConfig,
                          status::Symbol,
                          exception::Union{Nothing,Exception},
-                         exe::Union{Nothing,SandboxExecutor},
-                         mounts::Dict{String,MountInfo},
+                         persist::Union{Nothing,String},
+                         mounts::Dict{String,Sandbox.Mount},
+                         metadir::Union{Nothing,String},
                          log_artifact::Union{Nothing,SHA1Hash},
                          env::Dict{String,String},
                          ccache_log_artifact::Union{Nothing,SHA1Hash} = nothing,
@@ -57,8 +60,9 @@ mutable struct BuildResult
             config,
             status,
             exception,
-            exe,
+            persist,
             mounts,
+            metadir,
             log_artifact,
             env,
             ccache_log_artifact,
@@ -72,9 +76,9 @@ mutable struct BuildResult
 end
 AbstractBuildMeta(result::BuildResult) = AbstractBuildMeta(result.config)
 
-function Sandbox.cleanup(result::BuildResult)
-    if result.exe !== nothing
-        Sandbox.cleanup(result.exe)
+function cleanup(result::BuildResult)
+    if result.persist !== nothing && ispath(result.persist)
+        Sandbox.remove_persist(result.persist)
     end
 end
 
@@ -86,7 +90,8 @@ function BuildResult_cached(config::BuildConfig, log_artifact::Union{Base.SHA1,S
         :cached,
         nothing,
         nothing,
-        Dict{String,MountInfo}(),
+        Dict{String,Sandbox.Mount}(),
+        nothing,
         SHA1Hash(log_artifact),
         env,
         nothing,
@@ -101,7 +106,8 @@ function BuildResult_skipped(config::BuildConfig)
         :skipped,
         nothing,
         nothing,
-        Dict{String,MountInfo}(),
+        Dict{String,Sandbox.Mount}(),
+        nothing,
         nothing,
         Dict{String,String}(),
     )
@@ -116,36 +122,25 @@ end
 function Sandbox.SandboxConfig(result::BuildResult; @nospecialize(kwargs...))
     meta = AbstractBuildMeta(result)
     mounts = copy(result.mounts)
-    mounts["/workspace/logs/build"] = MountInfo(artifact_path(meta.universe, result.log_artifact), MountType.ReadOnly)
-    return SandboxConfig(result.config, mounts; kwargs...)
+    mounts["/workspace/logs/build"] = Bind(artifact_path(meta.universe, result.log_artifact))
+    return SandboxConfig(result.config, mounts; result.persist, kwargs...)
 end
 
 function runshell(result::BuildResult; verbose::Bool = false, shell::Cmd = `/bin/bash`)
-    run(result.exe, SandboxConfig(result; verbose, result.env), ignorestatus(shell))
+    run(SandboxConfig(result; verbose, result.env), ignorestatus(shell))
 end
 
-function find_mount_for_path(mounts::Dict{String,MountInfo}, path::String)
-    prefix_mounts = filter(collect(keys(mounts))) do m
-        return startswith(path, m)
-    end
-    return first(sort(prefix_mounts; by=length))
-end
-
-
-function Base.read(exe::SandboxExecutor, config::BuildConfig, mounts::Dict{String,MountInfo}, filepath::String)
+# Read `filepath` from within the sandbox of a build, which sees the changes in `persist`
+function sandbox_read(config::BuildConfig, mounts::Dict{String,Sandbox.Mount}, persist::String, filepath::String)
     stdout = IOBuffer()
     stderr = IOBuffer()
-    sandbox_config = SandboxConfig(
-        config, mounts;
-        stdout=stdout,
-        stderr=stderr,
-    )
+    sandbox_config = SandboxConfig(config, mounts; persist)
 
     # Find `cat` within the rootfs.
+    rootfs = build_rootfs(config)
     cat_path = nothing
     for bindir in ("bin", "usr/bin", "usr/local/bin")
-        shard_path = find_mount_for_path(mounts, string("/", bindir))
-        if isfile(joinpath(shard_path, bindir, "cat"))
+        if isfile(joinpath(rootfs, bindir, "cat"))
             cat_path = string("/", bindir, "/cat")
             break
         end
@@ -154,7 +149,7 @@ function Base.read(exe::SandboxExecutor, config::BuildConfig, mounts::Dict{Strin
         throw(ArgumentError("Unable to find a `cat` executable within the rootfs?!"))
     end
 
-    status, exception = run_trycatch(exe, sandbox_config, `$(cat_path) $(filepath)`)
+    status, exception = run_trycatch(sandbox_config, `$(cat_path) $(filepath)`; stdout, stderr)
     if exception !== nothing
         throw(exception)
     end
@@ -205,13 +200,13 @@ function ccache_stats(result::BuildResult; io::IO = stdout)
     return nothing
 end
 
-function parse_metadir_env(exe::SandboxExecutor, config::BuildConfig, mounts::Dict{String,MountInfo})
-    return parse_env_block(String(read(exe, config, mounts, "$(metadir_prefix())/env")))
+function parse_metadir_env(config::BuildConfig, mounts::Dict{String,Sandbox.Mount}, persist::String)
+    return parse_env_block(String(sandbox_read(config, mounts, persist, "$(metadir_prefix())/env")))
 end
 
-function read_metadir_ccache_statslog(exe::SandboxExecutor, config::BuildConfig, mounts::Dict{String,MountInfo})
+function read_metadir_ccache_statslog(config::BuildConfig, mounts::Dict{String,Sandbox.Mount}, persist::String)
     try
-        return read(exe, config, mounts, "$(metadir_prefix())/ccache-statslog")
+        return sandbox_read(config, mounts, persist, "$(metadir_prefix())/ccache-statslog")
     catch e
         e isa ArgumentError || rethrow()
         return nothing
