@@ -55,6 +55,23 @@ include(joinpath(pkgdir(BinaryBuilderAuditor), "test", "CodeSignatureUtils.jl"))
         end
     end
 
+    # DEBUG (aarch64 CI): what's in each extraction's artifact and the JLL's Artifacts.toml
+    for er in collect_extractions(package_result)
+        ap = artifact_path(er)
+        println(stderr, "DEBUG extraction ", triplet(er.config.platform), " status=", er.status, " artifact=", er.artifact, " path=", ap)
+        run(pipeline(ignorestatus(`find $(ap) -exec file '{}' +`); stdout=stderr))
+    end
+    println(stderr, "DEBUG Artifacts.toml:\n", read(joinpath(jll_dir(package_result), "Artifacts.toml"), String))
+    println(stderr, "DEBUG HostPlatform: ", triplet(HostPlatform()))
+    println(stderr, "DEBUG JLL.toml:\n", read(joinpath(jll_dir(package_result), "JLL.toml"), String))
+    run(pipeline(ignorestatus(`find $(jll_dir(package_result)) -not -path '*/.git/*' -type f`); stdout=stderr))
+    for (root, _, files) in walkdir(joinpath(jll_dir(package_result), "src"))
+        for f in files
+            println(stderr, "DEBUG file ", joinpath(root, f), ":\n", read(joinpath(root, f), String))
+        end
+    end
+    run(pipeline(ignorestatus(`uname -a`); stdout=stderr))
+
     # The JLL loads on this (Linux) host, through the plain library paths
     in_universe(meta.universe) do env
         mktempdir() do project
@@ -62,6 +79,14 @@ include(joinpath(pkgdir(BinaryBuilderAuditor), "test", "CodeSignatureUtils.jl"))
             using Pkg, Test
             Pkg.develop(; path=$(repr(jll_dir(package_result))), io=devnull)
             using FrameworkExample_jll
+            println(stderr, "DEBUG pathof = ", pathof(FrameworkExample_jll))
+            println(stderr, "DEBUG origin = ", get(Base.pkgorigins, Base.PkgId(FrameworkExample_jll), nothing))
+            println(stderr, "DEBUG DEPOT_PATH = ", DEPOT_PATH, " LOAD_PATH = ", LOAD_PATH, " active = ", Base.active_project())
+            println(stderr, "DEBUG caches = ", Base.find_all_in_cache_path(Base.PkgId(FrameworkExample_jll)))
+            println(stderr, "DEBUG loaded JLL.toml treehashes: ", filter(l -> occursin("treehash", l), readlines(joinpath(pkgdir(FrameworkExample_jll), "JLL.toml"))))
+            println(stderr, "DEBUG LazyJLLWrappers ", pkgversion(FrameworkExample_jll.LazyJLLWrappers), " at ", pathof(FrameworkExample_jll.LazyJLLWrappers), " platform = ", FrameworkExample_jll.platform)
+            println(stderr, "DEBUG artifact_dir = ", FrameworkExample_jll.artifact_dir, " libplus_path = ", FrameworkExample_jll.libplus_path)
+            run(pipeline(ignorestatus(`find \$(FrameworkExample_jll.artifact_dir) -exec file '{}' +`); stdout=stderr))
             @test FrameworkExample_jll.is_available()
             @test endswith(FrameworkExample_jll.libmult_path, "libMult.so")
             @test ccall((:mult, libmult), Cint, (Cint, Cint), 3, 4) == 12
