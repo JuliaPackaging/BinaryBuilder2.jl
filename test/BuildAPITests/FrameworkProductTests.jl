@@ -62,9 +62,22 @@ include(joinpath(pkgdir(BinaryBuilderAuditor), "test", "CodeSignatureUtils.jl"))
             using Pkg, Test
             Pkg.develop(; path=$(repr(jll_dir(package_result))), io=devnull)
             using FrameworkExample_jll
+            # DEBUG: which precompile cache and artifact this JLL uses
+            id = Base.PkgId(FrameworkExample_jll)
+            cachepath = Base.pkgorigins[id].cachepath
+            println(stderr, "DEBUG ", Sys.ARCH, " cache = ", cachepath, " mtime = ", Base.Libc.strftime(mtime(cachepath)))
+            for c in Base.find_all_in_cache_path(id)
+                println(stderr, "DEBUG ", Sys.ARCH, " candidate cache ", c, " mtime = ", Base.Libc.strftime(mtime(c)))
+            end
+            println(stderr, "DEBUG ", Sys.ARCH, " artifact_dir = ", basename(FrameworkExample_jll.artifact_dir), " isdir = ", isdir(FrameworkExample_jll.artifact_dir))
+            for h in ("88e9dc98e3a223074ecb2aca10bab970f1f70c65", "492170dbe7a6d3e7fbd8d2a3bc2ef795d4420cc5", "db88b13db4b741f9d6c034834ff255c58860049b", "deccef5b74e8e26b5f9e9eb71b8a402bdc2ecaa6")
+                p = joinpath(dirname(FrameworkExample_jll.artifact_dir), h)
+                println(stderr, "DEBUG ", Sys.ARCH, " artifact ", h, " exists = ", isdir(p), isdir(p) ? " mtime = " * Base.Libc.strftime(mtime(p)) : "")
+            end
             @test FrameworkExample_jll.is_available()
             @test endswith(FrameworkExample_jll.libmult_path, "libMult.so")
             @test ccall((:mult, libmult), Cint, (Cint, Cint), 3, 4) == 12
+            @test "DEBUG: always fail so the output above is shown" == ""
             """
             @test success(run(addenv(`$(Base.julia_cmd()) --project=$(project) -e $(code)`, env)))
         end
