@@ -201,6 +201,10 @@ end
         @test any(isa.(target_toolchains, PlatformlessWrapper{CMakeToolchain}))
         @test any(isa.(host_toolchains, PlatformlessWrapper{CToolchain}))
         @test any(isa.(host_toolchains, PlatformlessWrapper{HostToolsToolchain}))
+        @test !any(isa.(target_toolchains, PlatformlessWrapper{FortranToolchain}))
+        target_toolchains, host_toolchains = BinaryBuilder2.Compat.compilers_to_toolchains([:c, :fortran])
+        @test any(isa.(target_toolchains, PlatformlessWrapper{CToolchain}))
+        @test any(isa.(target_toolchains, PlatformlessWrapper{FortranToolchain}))
         @test_throws ArgumentError BinaryBuilder2.Compat.compilers_to_toolchains([:c, :rust])
 
         # `Dependency` passes an explicit compat on to its `JLLSource`
