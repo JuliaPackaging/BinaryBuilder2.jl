@@ -48,6 +48,9 @@ function compilers_to_toolchains(compilers::Vector{Symbol})
             # BinaryBuilder1's `:c` compiler set always came with CMake as well
             append!(target_toolchains, [CToolchain(), CMakeToolchain()])
             append!(host_toolchains, [CToolchain(), CMakeToolchain()])
+        elseif compiler == :fortran
+            # Unlike BinaryBuilder1's `:c`, GFortran is only provided on request
+            push!(target_toolchains, FortranToolchain())
         else
             throw(ArgumentError("BinaryBuilder1 compiler `:$(compiler)` is not yet supported by BinaryBuilder2"))
         end

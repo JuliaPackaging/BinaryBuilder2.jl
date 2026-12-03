@@ -77,6 +77,21 @@ function PlatformlessWrapper(ct::CToolchain)
     return CToolchain(;vendor=BinaryBuilderToolchains.get_vendor(ct))
 end
 
+# FortranToolchain support
+function BinaryBuilderToolchains.FortranToolchain(; kwargs...)
+    return PlatformlessWrapper{FortranToolchain}(;kwargs=Dict(kwargs...))
+end
+function apply_platform(pw::PlatformlessWrapper{FortranToolchain}, platform::CrossPlatform)
+    return FortranToolchain(platform; pw.kwargs...)
+end
+function apply_platform(ft::FortranToolchain, p::AbstractPlatform)
+    if !platforms_match(ft.platform, p)
+        throw(ArgumentError("Attempted to `apply_platform` a FortranToolchain with platform $(triplet(ft.platform)) but for $(triplet(p))"))
+    end
+    return ft
+end
+PlatformlessWrapper(::FortranToolchain) = FortranToolchain()
+
 # BinutilsToolchain support
 function BinaryBuilderToolchains.BinutilsToolchain(vendor; kwargs...)
     return PlatformlessWrapper{BinutilsToolchain}(; args=[vendor], kwargs=Dict(kwargs...))
