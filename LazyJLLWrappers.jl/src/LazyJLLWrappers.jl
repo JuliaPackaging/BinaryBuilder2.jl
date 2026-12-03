@@ -108,6 +108,10 @@ macro generate_jll_from_toml()
     jll = TOML.parsefile(toml_path)
     check_format_version(jll, toml_path)
 
+    # The generated code is made from the TOML, so a change to it must invalidate the
+    # precompiled JLL, as a change to a source file does.
+    Base.include_dependency(toml_path)
+
     # The `JLLBlocks` object is where we store up each of the pieces of code
     # that will constitute this JLL, including top-level statements, `__init__()`
     # fragments, etc...  At the end of this macro, we call `synthesize()` on

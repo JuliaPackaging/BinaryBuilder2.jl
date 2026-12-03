@@ -15,6 +15,8 @@ function generate_and_load_jll(jllinfo, test_code::String;
                                extra_envs::Dict{String,String} = Dict{String,String}(),
                                extra_preferences::Dict{String,String} = Dict{String,String}(),
                                expect_cache_mismatch::Bool = false,
+                               edit_toml::Union{Nothing,Function} = nothing,
+                               edited_test_code::String = "",
                                io::IO = devnull)
     # LazyJLLWrappers supports preferences and platform augmentation from Julia v1.6 on.
     if target_version < v"1.6" &&
@@ -61,6 +63,13 @@ function generate_and_load_jll(jllinfo, test_code::String;
                 @test occursin("Cached host platform", String(take!(stderr)))
             else
                 @test success(run(cmd))
+            end
+
+            # Rewrite the JLL's `JLL.toml` with `edit_toml(contents)` and load it again
+            if edit_toml !== nothing
+                toml_path = joinpath(dir, "JLL.toml")
+                write(toml_path, edit_toml(read(toml_path, String)))
+                @test success(run(`$(target_julia) --project=$(dir) -e "using Test, $(jllinfo.name)_jll; $(edited_test_code)"`))
             end
         end
     end
@@ -247,6 +256,21 @@ end
         @test isdir(libxls_jll.artifact_dir)
         @test startswith(libxls_jll.libxlsreader_path, libxls_jll.artifact_dir)
         @test unsafe_string(ccall((:xls_getVersion, libxlsreader), Cstring, ())) == "1.6.2"
+        """,
+    )
+end
+
+@testset "editing JLL.toml recompiles the JLL" begin
+    # Point every artifact at the same (missing) tree hash
+    edited_hash = "0"^39 * "1"
+    generate_and_load_jll(
+        include(joinpath(example_jllinfos_path, "HelloWorldC_jll.jl")),
+        """
+        @test isdir(HelloWorldC_jll.artifact_dir)
+        """;
+        edit_toml = toml -> replace(toml, r"sha1:[0-9a-f]{40}" => "sha1:$(edited_hash)"),
+        edited_test_code = """
+        @test basename(HelloWorldC_jll.artifact_dir) == $(repr(edited_hash))
         """,
     )
 end
