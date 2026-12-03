@@ -65,6 +65,7 @@ include(joinpath(pkgdir(BinaryBuilderAuditor), "test", "CodeSignatureUtils.jl"))
             # DEBUG: which precompile cache and artifact this JLL uses
             id = Base.PkgId(FrameworkExample_jll)
             cachepath = Base.pkgorigins[id].cachepath
+            println(stderr, "DEBUG ", Sys.ARCH, " CPU = ", Sys.CPU_NAME, " / ", first(Sys.cpu_info()).model)
             println(stderr, "DEBUG ", Sys.ARCH, " cache = ", cachepath, " mtime = ", Base.Libc.strftime(mtime(cachepath)))
             for c in Base.find_all_in_cache_path(id)
                 println(stderr, "DEBUG ", Sys.ARCH, " candidate cache ", c, " mtime = ", Base.Libc.strftime(mtime(c)))
@@ -79,7 +80,7 @@ include(joinpath(pkgdir(BinaryBuilderAuditor), "test", "CodeSignatureUtils.jl"))
             @test ccall((:mult, libmult), Cint, (Cint, Cint), 3, 4) == 12
             @test "DEBUG: always fail so the output above is shown" == ""
             """
-            @test success(run(addenv(`$(Base.julia_cmd()) --project=$(project) -e $(code)`, env)))
+            @test success(run(addenv(addenv(`$(Base.julia_cmd()) --project=$(project) -e $(code)`, env), "JULIA_DEBUG" => "loading")))
         end
     end
 end
