@@ -6,6 +6,9 @@
     # Things to cleanup
     universes::Vector{Universe} = Universe[]
     build_results::Vector{BuildResult} = BuildResult[]
+    # Persist directories of builds, including those of builds that failed before a
+    # `BuildResult` took them over
+    persist_dirs::Vector{String} = String[]
 
     # Metas to check, to ensure that all build_hash'es were properly consumed
     build_metas::Vector{BuildMeta} = BuildMeta[]
@@ -42,12 +45,20 @@ function Base.atexit(eh::ExitHooks; exit_process::Bool=true)
     empty!(eh.universes)
     for br in eh.build_results
         try
-            Sandbox.cleanup(br)
+            cleanup(br)
         catch e
             @warn("Unable to cleanup BuildResult", exception=(e, catch_backtrace()))
         end
     end
     empty!(eh.build_results)
+    for dir in eh.persist_dirs
+        try
+            ispath(dir) && Sandbox.remove_persist(dir)
+        catch e
+            @warn("Unable to remove persist directory", dir, exception=(e, catch_backtrace()))
+        end
+    end
+    empty!(eh.persist_dirs)
 
     for meta in eh.build_metas
         if length(meta.build_hash_list) != length(meta.build_hash_list_used)

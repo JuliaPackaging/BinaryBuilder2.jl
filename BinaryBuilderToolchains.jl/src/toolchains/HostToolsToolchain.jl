@@ -323,20 +323,18 @@ function generate_loader_config(out_dir::String, rootfs::String, platform::Platf
 
     mktempdir() do prefix_dir
         deploy(runtime_jlls, prefix_dir)
-        mounts = Dict{String,Sandbox.MountInfo}(
-            "/" => Sandbox.MountInfo(rootfs, Sandbox.MountType.Overlayed),
-            prefix => Sandbox.MountInfo(prefix_dir, Sandbox.MountType.ReadOnly),
-            "/etc/ld.so.conf.d/$(LD_SO_CONF_NAME)" => Sandbox.MountInfo(conf_path, Sandbox.MountType.ReadOnly),
-            "/workspace/out" => Sandbox.MountInfo(out_dir, Sandbox.MountType.ReadWrite),
+        mounts = Dict{String,Sandbox.Mount}(
+            prefix => Sandbox.Bind(prefix_dir),
+            "/etc/ld.so.conf.d/$(LD_SO_CONF_NAME)" => Sandbox.Bind(conf_path),
+            "/workspace/out" => Sandbox.Bind(out_dir; writable=true),
         )
-        sandbox_config = Sandbox.SandboxConfig(
+        sandbox_config = Sandbox.SandboxConfig(;
+            rootfs,
             mounts,
-            Dict("PATH" => "/usr/sbin:/usr/bin:/sbin:/bin");
+            env=Dict("PATH" => "/usr/sbin:/usr/bin:/sbin:/bin"),
             multiarch=[platform],
         )
-        Sandbox.with_executor(Sandbox.UnprivilegedUserNamespacesExecutor) do exe
-            run(exe, sandbox_config, `/sbin/ldconfig -X -C /workspace/out/ld.so.cache`)
-        end
+        run(sandbox_config, `/sbin/ldconfig -X -C /workspace/out/ld.so.cache`)
     end
 end
 

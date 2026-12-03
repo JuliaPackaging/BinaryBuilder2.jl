@@ -154,7 +154,7 @@ end
 function runshell(config::ExtractConfig; output_dir::String=mktempdir(builds_dir(".")), shell::Cmd = `/bin/bash`)
     mktempdir() do scratch_dir
         sandbox_config = SandboxConfig(config, output_dir; scratch_dir, save_env=false)
-        run(config.build.exe, sandbox_config, ignorestatus(shell))
+        run(sandbox_config, ignorestatus(shell))
     end
 end
 
@@ -176,14 +176,14 @@ function SandboxConfig(config::ExtractConfig, output_dir::String, mounts = copy(
     mounts = filter(mounts) do (dest, _)
         !startswith(dest, "/workspace/destdir/")
     end
-    mounts[target_dest] = MountInfo(mkdir(joinpath(scratch_dir, "prefix")), MountType.OverlayedReadOnly)
+    mounts[target_dest] = Overlay(mkdir(joinpath(scratch_dir, "prefix")); readonly=true)
 
     # Insert a new metadir
-    # We want to copy the metadir from the BuildConfig and add our own
-    # extraction script.  We copy here so that bash history and whatnot is preserved,
-    # but unique for this extraction config.
-    metadir = joinpath(scratch_dir, "metadir")
-    cp(mounts[metadir_prefix()].host_path, metadir)
+    # We deploy the BuildConfig's metadir again and add our own extraction script to it.
+    # The build's changes to it (bash history and whatnot) show through from the persist
+    # directory.
+    metadir = mkdir(joinpath(scratch_dir, "metadir"))
+    deploy(config.build.config.source_trees[metadir_prefix()], metadir)
 
     extract_script_path = joinpath(metadir, "extract_script.sh")
     open(extract_script_path, write=true) do io
@@ -197,18 +197,18 @@ function SandboxConfig(config::ExtractConfig, output_dir::String, mounts = copy(
     end
     chmod(extract_script_path, 0o755)
 
-    mounts[metadir_prefix()] = MountInfo(metadir, MountType.Overlayed)
+    mounts[metadir_prefix()] = Overlay(metadir)
 
     # Insert our extraction dir, which is a ReadWrite mount,
     # allowing us to pull the result back out from the overlay nest.
-    mounts["/workspace/extract"] = MountInfo(output_dir, MountType.ReadWrite)
+    mounts["/workspace/extract"] = Bind(output_dir; writable=true)
 
     # Insert some more environment variables on top of what was defined by the build config
     env = copy(config.build.config.env)
     env["extract_dir"] = "/workspace/extract"
     env["BB_WRAPPERS_VERBOSE"] = "true"
     env["BB_SAVE_ENV"] = "false"
-    return SandboxConfig(config.build.config, mounts; env, kwargs...)
+    return SandboxConfig(config.build.config, mounts; config.build.persist, env, kwargs...)
 end
 
 function has_jll_toml(d::JLLSource; depot::String)
@@ -351,9 +351,13 @@ end
         in_universe(meta.universe) do env
             artifact_hash = Pkg.Artifacts.create_artifact() do artifact_dir
                 mktempdir() do scratch_dir
-                    sandbox_config, collector = sandbox_and_collector(extract_log_io, config, artifact_dir; verbose, scratch_dir)
+                    sandbox_cmd, collector = sandbox_and_collector(
+                        extract_log_io, SandboxConfig(config, artifact_dir; verbose, scratch_dir),
+                        `$(metadir_prefix())/extract_script.sh`;
+                        verbose,
+                    )
                     with_trace(config, "bb2.extract_script"; args=(script="extract_script.sh",)) do
-                        run_status, run_exception = run_trycatch(config.build.exe, sandbox_config, `$(metadir_prefix())/extract_script.sh`)
+                        run_status, run_exception = run_trycatch(sandbox_cmd)
                     end
                 end
 
