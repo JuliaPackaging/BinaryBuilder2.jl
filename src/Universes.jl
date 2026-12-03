@@ -773,9 +773,6 @@ function deploy_jll(jll_path::String,
         return
     end
 
-    # Tag the JLL
-    tag!(jll_path, tag_name; force=true)
-
     # Push it up to the github remote
     if verbose
         repo_url = "https://github.com/$(deploy_org)/$(jll_name)_jll.jl"
@@ -832,8 +829,9 @@ function update_jll_repo_cache!(url::String, repo_path::String; verbose::Bool = 
     end
 end
 
-# The bare repository that stands in for the remote repository of a JLL that has none,
-# when not deploying.  It belongs to the universe, so that universes do not share it.
+# The bare repository that stands in for the remote repository of a JLL when not deploying,
+# holding the versions registered in the universe.  It belongs to the universe, so that
+# universes do not share it.
 jll_local_repo_path(u::Universe, jll_name::String) = joinpath(u.depot_path, "jll_repos", "$(jll_name)_jll")
 
 """
@@ -848,11 +846,13 @@ function init_jll_repo(u::Universe, jll_name::String, jll_path::String;
     #  - The remote JLL repository already exists and we are deploying
     #    -> Fork it on github, clone the fork and push back up to it
     #  - The remote JLL repository already exists and we are not deploying
-    #    -> Clone it
+    #    -> Use a local bare repo within the universe, started as a copy of the remote one
     #  - The remote JLL repository does not exist and we are deploying
     #    -> Create a new repo, clone it, and push back up to it
     #  - The remote JLL repository does not exist and we are not deploying
     #    -> Use a local bare repo within the universe
+    # When not deploying, the versions registered in the universe are pushed to its local
+    # repo (see `register_jll!()`), which is what the universe's registry points Pkg at.
 
     # Note that we search for the "upstream" repo URL here only in our non-BB2Local registry
     upstream_url = get_package_repo(u, "$(jll_name)_jll"; registries=u.registry_instances[2:end])
@@ -867,9 +867,6 @@ function init_jll_repo(u::Universe, jll_name::String, jll_path::String;
     if u.deploy_org !== nothing
         fork_org_repo = "$(u.deploy_org)/$(jll_name)_jll.jl"
         repo_url = "https://github.com/$(fork_org_repo)"
-        repo_path = jll_repo_cache_path(repo_url)
-    elseif upstream_url !== nothing
-        repo_url = upstream_url
         repo_path = jll_repo_cache_path(repo_url)
     else
         repo_url = local_repo
@@ -892,10 +889,14 @@ function init_jll_repo(u::Universe, jll_name::String, jll_path::String;
             end
             @debug("Cloning JLL fork", repo_url, repo_path)
             update_jll_repo_cache!(repo_url, repo_path; verbose)
-        elseif upstream_url !== nothing
-            @debug("Cloning existing JLL repo", repo_url, repo_path)
-            update_jll_repo_cache!(repo_url, repo_path; verbose)
-        else
+        elseif upstream_url !== nothing && !ispath(joinpath(repo_path, "HEAD"))
+            upstream_cache = jll_repo_cache_path(upstream_url)
+            @debug("Copying existing JLL repo", upstream_url, repo_path)
+            BinaryBuilderSources.with_download_lock(upstream_cache) do
+                update_jll_repo_cache!(upstream_url, upstream_cache; verbose)
+            end
+            run(Git.git(["clone", "--bare", (verbose ? String[] : ["--quiet"])..., upstream_cache, repo_path]))
+        elseif upstream_url === nothing
             @debug("Initializing JLL repo", repo_path)
             init!(repo_path; verbose)
         end
@@ -1050,6 +1051,13 @@ function register_jll!(u::Universe, jll::JLLInfo; skip_artifact_export::Bool = f
     with_trace(meta, "bb2.generate_jll") do
         generate_jll(jll_path, jll)
         commit!(jll_path, "$(jll.name) v$(jll.version)")
+        tag!(jll_path, tag_name; force=true)
+        if jll_repo_url == jll_local_repo_path(u, jll.name)
+            # The universe-local repository is what the registry points Pkg at: give it
+            # the commit, with its tag, so that every registered version stays reachable.
+            run(Git.git(["-C", jll_path, "push", "--force", (verbose ? String[] : ["--quiet"])..., "origin",
+                         "HEAD:refs/heads/$(head_branch(jll_path))", "+refs/tags/$(tag_name):refs/tags/$(tag_name)"]))
+        end
         deploy_jll(jll_path, u.deploy_org, uni_branch_name, jll.name, tag_name, export_dir, verbose)
     end
 
@@ -1078,8 +1086,9 @@ function register_jll!(u::Universe, jll::JLLInfo; skip_artifact_export::Bool = f
             registry=reg_path,
             commit=true,
             push=false,
-            # We add `.git` here to better match what is already in the General repository
-            repo=add_dot_git(jll_repo_url),
+            # We add `.git` here to better match what is already in the General repository,
+            # except to the path of a universe-local repository, which has no such suffix
+            repo=isdir(jll_repo_url) ? jll_repo_url : add_dot_git(jll_repo_url),
             # When iterating, this is pretty useful.
             ignore_reregistration=true,
         )

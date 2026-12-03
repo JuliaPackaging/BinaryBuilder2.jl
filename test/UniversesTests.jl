@@ -1,5 +1,5 @@
 using Test, BinaryBuilder2, Pkg, JLLGenerator, Accessors, TOML
-using BinaryBuilder2: register_jll!, get_package_versions, reset_timeline!
+using BinaryBuilder2: register_jll!, get_package_versions, reset_timeline!, get_package_repo
 using BinaryBuilder2: update_registries!, registries_to_download, registry_path, parse_registry_hashes
 using BinaryBuilder2: exported_artifact_filename
 using Base.BinaryPlatforms: Platform
@@ -102,10 +102,19 @@ end
                     @test get_package_versions(uni, "$(jll.name)_jll") ⊇ [jll.version]
                 end
 
-                # A JLL without a remote repository gets a repository of its own in each universe.
-                if jll.name == "HelloWorldC3"
-                    for uni in (uni_a, uni_b)
-                        @test isdir(BinaryBuilder2.jll_local_repo_path(uni, jll.name))
+                # Each universe keeps the versions it registers in a repository of its own,
+                # which its registry points Pkg at; for a JLL with a remote repository, it
+                # starts out with that repository's history.
+                for uni in (uni_a, uni_b)
+                    local_repo = BinaryBuilder2.jll_local_repo_path(uni, jll.name)
+                    @test isdir(local_repo)
+                    @test get_package_repo(uni, "$(jll.name)_jll";
+                                           registries=uni.registry_instances[1:1]) == local_repo
+                    tag = "$(jll.name)-v$(jll.version)-$(uni.name)"
+                    @test success(BinaryBuilder2.Git.git(["-C", local_repo, "rev-parse", "--verify", "--quiet", "refs/tags/$(tag)"]))
+                    if jll.name == "HelloWorldC"
+                        n_commits = parse(Int, readchomp(BinaryBuilder2.Git.git(["-C", local_repo, "rev-list", "--count", tag])))
+                        @test n_commits > 2
                     end
                 end
             end
