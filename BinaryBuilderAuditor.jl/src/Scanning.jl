@@ -22,7 +22,8 @@ struct ScanResult
 
     # This maps `SONAME` (e.g. `libfoo.so.1`) to resolved `rel_path`.
     soname_locator::Dict{String,String}
-    missing_sonames::Vector{String}
+    # This maps `rel_path` to the `SONAME` that `ensure_sonames!()` writes into it.
+    missing_sonames::Dict{String,String}
 
     # This maps `basename(rel_path)` -> `SONAME`
     # It gives us a quick way to find libraries by "incorrect" `SONAME`,
@@ -103,6 +104,26 @@ function is_libtool_archive(path::String)
     return startswith(line, '#') && occursin("libtool", line)
 end
 
+# Position-independent executables are `ET_DYN`, like shared libraries; the linker
+# tells them apart with this flag in `DT_FLAGS_1`. PIEs linked without it (e.g. by
+# LLD before version 11) are still taken for libraries.
+const DF_1_PIE = 0x08000000
+
+"""
+    is_library(oh::ObjectHandle)
+
+Returns `true` if `oh` is a shared library, and not a position-independent executable.
+"""
+function is_library(oh::ObjectHandle)
+    islibrary(oh) || return false
+    if oh isa ELFHandle
+        return !any(ELFDynEntries(oh)) do e
+            e.entry.d_tag == ELF.DT_FLAGS_1 && (e.entry.d_val & DF_1_PIE) != 0
+        end
+    end
+    return true
+end
+
 function scan_files(prefix::String, platform::AbstractPlatform,
                     products::Vector{<:AbstractProduct} = AbstractProduct[],
                     env::Dict{String,String} = Dict{String,String}(
@@ -180,27 +201,24 @@ function scan_files(prefix::String, platform::AbstractPlatform,
 
     # Build map from SONAME -> rel_path and inverse
     soname_locator = Dict{String,String}()
-    missing_sonames = Vector{String}()
+    missing_sonames = Dict{String,String}()
     for (rel_path, oh) in binary_objects
-        if !islibrary(oh)
+        if !is_library(oh)
             continue
         end
 
-        # Libraries listed in `missing_sonames` get the SONAME chosen here
-        # written into them by `ensure_sonames!()`.
         soname = get_soname(oh)
+        needs_soname = false
         if soname === nothing
             # Without an SONAME, default to the library's filename.
-            if !Sys.iswindows(platform)
-                push!(missing_sonames, rel_path)
-            end
+            needs_soname = !Sys.iswindows(platform)
             soname = basename(rel_path)
         elseif Sys.isapple(platform) && isabspath(soname)
             # An absolute install name gets replaced by an `@rpath`-relative one.
             # Keep the name the build chose (e.g. `libfoo.1.dylib` for `libfoo.1.2.dylib`)
             # when a file of that name next to the library resolves to it, otherwise
             # use the library's filename.
-            push!(missing_sonames, rel_path)
+            needs_soname = true
             id_rel_path = joinpath(dirname(rel_path), basename(soname))
             if normpath(relpath_search(symlinks, id_rel_path)) == rel_path
                 soname = basename(soname)
@@ -213,6 +231,9 @@ function scan_files(prefix::String, platform::AbstractPlatform,
         # `@rpath/libfoo.dylib`, just keep track of `libfoo.dylib`.
         if Sys.isapple(platform) && startswith(soname, "@")
             soname = basename(soname)
+        end
+        if needs_soname
+            missing_sonames[rel_path] = soname
         end
         soname_locator[soname] = rel_path
     end

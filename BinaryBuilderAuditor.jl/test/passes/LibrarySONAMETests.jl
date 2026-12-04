@@ -104,3 +104,52 @@ end
         @test readmeta(ohs -> get_soname(only(ohs)), libfoo_path) == "@rpath/libfoo.1.2.dylib"
     end
 end
+
+@testset "ensure_sonames with colliding default SONAMEs" begin
+    # Two libraries without an SONAME and with the same filename both get one.
+    target = Platform("x86_64", "linux")
+    toolchain = CToolchain(CrossPlatform(BBHostPlatform() => target); use_ccache=false)
+    libplus_c_path = joinpath(dirname(@__DIR__), "source", "libplus.c")
+    mktempdir() do prefix
+        lib_paths = [joinpath(prefix, "lib", dir, "libfoo.so") for dir in ("a", "b")]
+        with_toolchains([toolchain]) do _, env
+            for lib_path in lib_paths
+                mkpath(dirname(lib_path))
+                run(setenv(`$(env["CC"]) -o $(lib_path) -shared $(libplus_c_path)`, env))
+            end
+        end
+
+        scan = scan_files(prefix, target)
+        result = AuditResult(scan)
+        ensure_sonames!(result)
+        @test success(result.pass_results)
+        for lib_path in lib_paths
+            @test readmeta(ohs -> get_soname(only(ohs)), lib_path) == "libfoo.so"
+        end
+    end
+end
+
+@testset "ensure_sonames skips position-independent executables" begin
+    target = Platform("x86_64", "linux")
+    toolchain = CToolchain(CrossPlatform(BBHostPlatform() => target); use_ccache=false)
+    mktempdir() do prefix
+        main_c_path = joinpath(prefix, "main.c")
+        write(main_c_path, "int main(void) { return 0; }\n")
+        exe_path = joinpath(prefix, "libexec", "as")
+        mkpath(dirname(exe_path))
+        with_toolchains([toolchain]) do _, env
+            run(setenv(`$(env["CC"]) -o $(exe_path) -fPIE -pie $(main_c_path)`, env))
+        end
+        rm(main_c_path)
+        @test readmeta(ohs -> islibrary(only(ohs)), exe_path)
+
+        scan = scan_files(prefix, target)
+        @test haskey(scan.binary_objects, "libexec/as")
+        @test isempty(scan.missing_sonames)
+        @test !haskey(scan.soname_locator, "as")
+        result = AuditResult(scan)
+        ensure_sonames!(result)
+        @test success(result.pass_results)
+        @test readmeta(ohs -> get_soname(only(ohs)), exe_path) === nothing
+    end
+end
