@@ -128,3 +128,28 @@ end
         end
     end
 end
+
+@testset "ensure_sonames skips position-independent executables" begin
+    target = Platform("x86_64", "linux")
+    toolchain = CToolchain(CrossPlatform(BBHostPlatform() => target); use_ccache=false)
+    mktempdir() do prefix
+        main_c_path = joinpath(prefix, "main.c")
+        write(main_c_path, "int main(void) { return 0; }\n")
+        exe_path = joinpath(prefix, "libexec", "as")
+        mkpath(dirname(exe_path))
+        with_toolchains([toolchain]) do _, env
+            run(setenv(`$(env["CC"]) -o $(exe_path) -fPIE -pie $(main_c_path)`, env))
+        end
+        rm(main_c_path)
+        @test readmeta(ohs -> islibrary(only(ohs)), exe_path)
+
+        scan = scan_files(prefix, target)
+        @test haskey(scan.binary_objects, "libexec/as")
+        @test isempty(scan.missing_sonames)
+        @test !haskey(scan.soname_locator, "as")
+        result = AuditResult(scan)
+        ensure_sonames!(result)
+        @test success(result.pass_results)
+        @test readmeta(ohs -> get_soname(only(ohs)), exe_path) === nothing
+    end
+end

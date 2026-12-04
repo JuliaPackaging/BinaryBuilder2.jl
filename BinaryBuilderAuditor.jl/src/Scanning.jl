@@ -104,6 +104,26 @@ function is_libtool_archive(path::String)
     return startswith(line, '#') && occursin("libtool", line)
 end
 
+# Position-independent executables are `ET_DYN`, like shared libraries; the linker
+# tells them apart with this flag in `DT_FLAGS_1`. PIEs linked without it (e.g. by
+# LLD before version 11) are still taken for libraries.
+const DF_1_PIE = 0x08000000
+
+"""
+    is_library(oh::ObjectHandle)
+
+Returns `true` if `oh` is a shared library, and not a position-independent executable.
+"""
+function is_library(oh::ObjectHandle)
+    islibrary(oh) || return false
+    if oh isa ELFHandle
+        return !any(ELFDynEntries(oh)) do e
+            e.entry.d_tag == ELF.DT_FLAGS_1 && (e.entry.d_val & DF_1_PIE) != 0
+        end
+    end
+    return true
+end
+
 function scan_files(prefix::String, platform::AbstractPlatform,
                     products::Vector{<:AbstractProduct} = AbstractProduct[],
                     env::Dict{String,String} = Dict{String,String}(
@@ -183,7 +203,7 @@ function scan_files(prefix::String, platform::AbstractPlatform,
     soname_locator = Dict{String,String}()
     missing_sonames = Dict{String,String}()
     for (rel_path, oh) in binary_objects
-        if !islibrary(oh)
+        if !is_library(oh)
             continue
         end
 
