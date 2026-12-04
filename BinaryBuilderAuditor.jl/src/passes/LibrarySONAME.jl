@@ -23,9 +23,7 @@ function ensure_sonames!(result::AuditResult)
 
     # `scan_files()` already found the libraries with missing SONAMEs,
     # so here all we need to do is update the binaries
-    sonames = Dict(rel_path => soname for (soname, rel_path) in scan.soname_locator)
-    for rel_path in scan.missing_sonames
-        soname = sonames[rel_path]
+    for (rel_path, soname) in scan.missing_sonames
         abs_path = abspath(scan, rel_path)
         if Sys.isapple(scan.platform)
             soname = something(framework_relpath(rel_path), soname)
