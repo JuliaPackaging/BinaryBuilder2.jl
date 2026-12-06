@@ -653,6 +653,14 @@ function jll_source_selection(vendor::Symbol, platform::CrossPlatform,
                 version=gcc_family_spec,
                 target="gcc",
             ),
+            # The programs the driver runs to link and for LTO (`collect2`, `lto1`, ...)
+            JLLSource(
+                "GCC_link_tools_jll",
+                gcc_jll_platform;
+                uuid=GCC_LINK_TOOLS_JLL_UUID,
+                version=gcc_family_spec,
+                target="gcc",
+            ),
             gcc_support_libs...,
             libstdcxx_libs...,
         ])

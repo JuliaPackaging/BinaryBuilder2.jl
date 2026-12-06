@@ -119,7 +119,7 @@ end
     has_artifact(jll) = Pkg.Artifacts.artifact_meta(jll.package.name[1:end-4], artifacts_toml(jll.package);
                                                     platform=resolution_platform(jll)) !== nothing
 
-    # Every target that a major version claims has builds of all four family JLLs
+    # Every target that a major version claims has builds of all the family JLLs
     host = BBHostPlatform()
     for major in available_gcc_majors(), target in supported_platforms(CToolchain)
         (_, supports) = only(filter(((m, _),) -> m == major, GCC_MAJOR_VERSIONS))

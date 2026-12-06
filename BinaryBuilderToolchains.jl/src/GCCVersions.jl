@@ -3,11 +3,12 @@ using Pkg.Types: VersionSpec
 export gcc_libstdcxx_version, available_gcc_majors
 
 const GCC_JLL_UUID = Base.UUID("ec15993a-68c6-5861-8652-ef539d7ffb0b")
+const GCC_LINK_TOOLS_JLL_UUID = Base.UUID("945d6cbe-18fe-53fc-b812-7fca3079953b")
 
 # The GCC major versions that General has `GCC_jll` builds of (along with matching
-# `LibStdCxx_jll`, `GCC_support_libraries_jll` and `GCC_crt_objects_jll` builds, from
-# Yggdrasil's `G/GCC/GCC@<version>`), each with a predicate on the target platforms it
-# has builds for.  Add a major version here once its JLLs are registered; a major version
+# `GCC_link_tools_jll`, `LibStdCxx_jll`, `GCC_support_libraries_jll` and
+# `GCC_crt_objects_jll` builds, from Yggdrasil's `G/GCC/GCC@<version>`), each with a
+# predicate on the target platforms it has builds for.  Add a major version here once its JLLs are registered; a major version
 # resolves to its newest registered release.
 const GCC_MAJOR_VERSIONS = [
     # No aarch64-darwin or RISC-V port; no MemorySanitizer libstdc++
@@ -92,4 +93,4 @@ function gcc_version_candidates(gcc_version)
 end
 
 # The JLLs that make up one GCC build, and must be installed at matching versions
-const GCC_FAMILY_JLLS = ("GCC_jll", "LibStdCxx_jll", "GCC_support_libraries_jll", "GCC_crt_objects_jll")
+const GCC_FAMILY_JLLS = ("GCC_jll", "GCC_link_tools_jll", "LibStdCxx_jll", "GCC_support_libraries_jll", "GCC_crt_objects_jll")
