@@ -216,7 +216,7 @@ end
                     register_jll!(uni, jll)
                     @test remote_head("General", pr_branch) == general_head()
                     @test open_prs() == prs
-                    # A pull request against the default branch is left to AutoMerge
+                    # Pull requests are left to AutoMerge, which merges stacks as a whole
                     @test isempty(pr_comments(only(prs)[1]))
 
                     # Registering another version opens a pull request of its own, stacked
@@ -230,9 +230,7 @@ end
                     @test only(prs2)[2] == "New version: Zlib_jll v$(jll2_version)"
                     @test only(prs2)[3] == pr_branch
                     @test open_prs(pr_branch) == prs
-                    # The stacked pull request carries a comment blocking AutoMerge, once
-                    stacked_comment = ["This is a stacked PR, so we're not engaging AutoMerge."]
-                    @test pr_comments(only(prs2)[1]) == stacked_comment
+                    @test isempty(pr_comments(only(prs2)[1]))
                     # The two pull requests are linked into a GitHub stack, bottom to top
                     pr_stack(pr) = withenv("GH_TOKEN" => test_zone_org_token) do
                         with_gh(gh -> readchomp(`$(gh) api "/repos/$(test_zone)/General/stacks?pull_request=$(pr)" --jq '.[] | [.number, (.pull_requests[].number)] | map(tostring) | join(" ")'`))
@@ -242,7 +240,7 @@ end
                     @test !isempty(stack)
                     @test split(stack)[2:end] == pr_number.([only(prs)[1], only(prs2)[1]])
                     register_jll!(uni, jll2)
-                    @test pr_comments(only(prs2)[1]) == stacked_comment
+                    @test isempty(pr_comments(only(prs2)[1]))
                     @test pr_stack(pr_number(only(prs2)[1])) == stack
                 end
             end
