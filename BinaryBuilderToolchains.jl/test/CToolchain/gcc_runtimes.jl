@@ -196,4 +196,28 @@ int main() {
             end
         end
     end
+
+    # Both GCC and clang link FreeBSD programs against GCC's `libgcc_s`, the one Julia
+    # ships, so a library that needs one of its symbols that FreeBSD's `libgcc_s` lacks
+    # (as `libgfortran` needs `__cpu_model@GCC_4.8.0`) can be linked against.
+    @testset "GCC's libgcc_s $(vendor) $(triplet(target))" for vendor in (:gcc, :clang),
+            target in (Platform("x86_64", "freebsd"; os_version="14.1"), Platform("aarch64", "freebsd"; os_version="14.1"))
+        toolchain = CToolchain(CrossPlatform(host => target); vendor, use_ccache=false)
+        with_toolchains([toolchain, htt_toolchain]) do prefix, env
+            mktempdir() do dir
+                # `__emutls_get_address` is in GCC's `libgcc_s` but not FreeBSD's; bind it to
+                # `libgcc_s` rather than the static `libgcc`.
+                p, out = compile_snippet(env, dir, "emutls.c",
+                    "void *__emutls_get_address(void *); void *get(void *p) { return __emutls_get_address(p); }\n",
+                    "CC", "-shared", "-fPIC", "-nodefaultlibs", "-Wl,--no-undefined", "-lgcc_s", "-lc", "-o", "libemutls.so")
+                success(p) || println(out)
+                @test success(p)
+
+                write(joinpath(dir, "main.c"), "void *get(void *); int main() { return get(0) != 0; }\n")
+                p, out = capture_output(setenv(`/bin/bash -c "\$CC main.c -L. -lemutls -o main"`, env; dir))
+                success(p) || println(out)
+                @test success(p)
+            end
+        end
+    end
 end

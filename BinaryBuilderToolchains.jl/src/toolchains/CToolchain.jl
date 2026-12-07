@@ -484,24 +484,23 @@ function jll_source_selection(vendor::Symbol, platform::CrossPlatform,
     end
 
     # Both GCC and Clang can use the GCC support libraries
-    gcc_support_libs = [
-        JLLSource(
-            "GCC_support_libraries_jll",
-            gcc_jll_platform.target;
-            uuid=Base.UUID("465c4c53-7f13-5720-b733-07d6cbd50c3b"),
-            version=gcc_family_spec,
-            exempt_from_strict_tags=true,
-            target=get_simple_vendor(vendor),
-        ),
-        JLLSource(
-            "GCC_crt_objects_jll",
-            gcc_jll_platform.target;
-            uuid=Base.UUID("7bc14925-bf4e-535d-80f2-90698dc22d13"),
-            version=gcc_family_spec,
-            exempt_from_strict_tags=true,
-            target=get_simple_vendor(vendor),
-        ),
-    ]
+    gcc_support_libraries_jll = JLLSource(
+        "GCC_support_libraries_jll",
+        gcc_jll_platform.target;
+        uuid=Base.UUID("465c4c53-7f13-5720-b733-07d6cbd50c3b"),
+        version=gcc_family_spec,
+        exempt_from_strict_tags=true,
+        target=get_simple_vendor(vendor),
+    )
+    gcc_crt_objects_jll = JLLSource(
+        "GCC_crt_objects_jll",
+        gcc_jll_platform.target;
+        uuid=Base.UUID("7bc14925-bf4e-535d-80f2-90698dc22d13"),
+        version=gcc_family_spec,
+        exempt_from_strict_tags=true,
+        target=get_simple_vendor(vendor),
+    )
+    gcc_support_libs = [gcc_support_libraries_jll, gcc_crt_objects_jll]
 
     # The x86_64-linux-gnu build also carries the MemorySanitizer runtime, which
     # sanitize+memory targets link against.
@@ -670,9 +669,15 @@ function jll_source_selection(vendor::Symbol, platform::CrossPlatform,
         comp_runtime = get_compiler_runtime(compiler_runtime, platform)
         cxx_runtime = get_cxx_runtime(cxx_runtime, platform)
 
+        # Clang always gets GCC's `libgcc_s`, whatever its runtimes: the one Julia ships is
+        # GCC's, GCC-built libraries need symbols that other `libgcc_s` builds lack (e.g.
+        # `__cpu_model@GCC_4.8.0`), and on FreeBSD clang links `-lgcc_s` even with
+        # `--rtlib=compiler-rt`, while the sysroot ships none.
+        push!(deps, gcc_support_libraries_jll)
+
         # libstdc++ depends on libgcc, we don't support the libstdc++ on top of compiler-rt right now.
         if comp_runtime == :libgcc || cxx_runtime == :libstdcxx
-            append!(deps, gcc_support_libs)
+            push!(deps, gcc_crt_objects_jll)
         end
 
         if comp_runtime == :compiler_rt || sanitize(platform.target) !== nothing
@@ -1189,6 +1194,13 @@ function clang_wrappers(toolchain::CToolchain, dir::String)
                 flagmatch(io, [!flag"-mlinker-version=.*"r]) do io
                     append_flags(io, :PRE, ["-mlinker-version=$(cctools_ld64_version)"])
                 end
+            end
+
+            # On FreeBSD, clang links `-lgcc_s` but searches only `<sysroot>/usr/lib`; point
+            # it at GCC's `libgcc_s` from `GCC_support_libraries_jll`.
+            if Sys.isfreebsd(p)
+                libdir = "$(toolchain_prefix)/$(gcc_jll_triplet(p))/lib"
+                append_flags(io, :POST, ["-L$(libdir)", "-Wl,-rpath-link,$(libdir)"])
             end
 
             # Disable timestamps here too, as neither `lld` nor a user-chosen linker
