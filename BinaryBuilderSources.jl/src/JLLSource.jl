@@ -871,8 +871,9 @@ function deploy(jlls::Vector{JLLSource}, prefix::String)
         push!(jlls_by_prefix[jll.target], jll)
     end
 
-    # Install each to their relative targets
-    for (target, target_jlls) in jlls_by_prefix
+    # Install each to their relative targets, nested targets first
+    for target in sort(collect(keys(jlls_by_prefix)); rev=true)
+        target_jlls = jlls_by_prefix[target]
         # For debugging only
         #find_overlapping_jlls(target_jlls)
 
