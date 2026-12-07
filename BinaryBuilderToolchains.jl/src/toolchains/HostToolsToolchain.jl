@@ -98,8 +98,10 @@ struct HostToolsToolchain <: AbstractToolchain
             "XZ_jll",
             "Zlib_jll",
 
-            # Editors
-            "Vim_jll",
+            # Editors.  Vim_jll v9.2 requires Ncurses_jll v6.6, which conflicts with
+            # builds that depend on older Ncurses_jll versions (e.g. Readline built
+            # against the bootstrap Ncurses_jll v6.4), so stay on v9.1.
+            PackageSpec(;name="Vim_jll", version=v"9.1.0+0"),
 
             # Misc. tools
             "strace_jll",
