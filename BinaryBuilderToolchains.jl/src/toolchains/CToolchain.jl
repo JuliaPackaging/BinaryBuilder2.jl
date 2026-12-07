@@ -1025,7 +1025,9 @@ function gcc_wrappers(toolchain::CToolchain, dir::String)
                 # precedence over anything else.  In this way for example we avoid libraries
                 # from `CompilerSupportLibraries_jll` in `${libdir}` are picked up by mistake.
                 @warn("TODO: determine if this flag prepending is actually needed", maxlog=1)
-                libdir = "$(toolchain_prefix)/$(gcc_target_triplet(p))/lib" * ((nbits(p) == 32 || arch(p) == "riscv64") ? "" : "64")
+                # GCC installs them to `lib64` only on 64-bit Linux other than riscv64.
+                lib64 = Sys.islinux(p) && nbits(p) == 64 && arch(p) != "riscv64"
+                libdir = "$(toolchain_prefix)/$(gcc_target_triplet(p))/lib" * (lib64 ? "64" : "")
                 append_flags(io, :POST, ["-L$(libdir)", "-Wl,-rpath-link,$(libdir)"])
             end
         end
