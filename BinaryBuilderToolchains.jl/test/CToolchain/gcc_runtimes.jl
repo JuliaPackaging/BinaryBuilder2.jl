@@ -69,6 +69,19 @@ int main() {
         with_toolchains([toolchain, htt_toolchain]) do prefix, env
             mktempdir() do dir
                 @testset "$(triplet(target))" begin
+                    # The GCC runtime library directory the wrapper passes to the linker
+                    # exists and holds `libgcc_s`
+                    if Sys.islinux(target) || Sys.isfreebsd(target)
+                        @testset "runtime libdir" begin
+                            cc = read(readchomp(setenv(`bash -c "command -v \$CC"`, env)), String)
+                            m = match(r"\"-L\$\(dirname \"\$\{WRAPPER_DIR\}\"\)/gcc/([^\"]+)\"", cc)
+                            @test m !== nothing
+                            libdir = joinpath(prefix, "gcc", m[1])
+                            @test isdir(libdir)
+                            @test isdir(libdir) && any(startswith("libgcc_s.so"), readdir(libdir))
+                        end
+                    end
+
                     # g++ searches the triplet-prefixed C++ header directory
                     @testset "C++ include dir" begin
                         p, out = capture_output(setenv(`bash -c "\$CXX -v -E -x c++ /dev/null -o /dev/null"`, env))
