@@ -389,6 +389,50 @@ const binlib = Sys.iswindows() ? "bin" : "lib"
                 @test isfile(joinpath(prefix, binlib, "libbz2$(soext)"))
             end
 
+            @testset "nested targets" begin
+                # Prepared JLLs whose single artifact holds `files` (path => content)
+                mktempdir() do dir
+                    function fake_jll(name, target, files)
+                        artifact = joinpath(dir, "artifacts", name)
+                        for (path, content) in files
+                            mkpath(dirname(joinpath(artifact, path)))
+                            write(joinpath(artifact, path), content)
+                        end
+                        return JLLSource(Pkg.Types.PackageSpec(; name), HostPlatform(), target,
+                                         [artifact], false, false, nothing)
+                    end
+
+                    # A sysroot nested in its compiler's target, both shipping a
+                    # `lib/libgcc_s.so.1`: the sysroot's (nested) file is kept, whichever
+                    # order the JLLs are given in.
+                    # (enclosing target, nested target, nested target relative to the enclosing one)
+                    for (outer, inner, inner_rel) in [("gcc", "gcc/x86_64-unknown-freebsd14.1", "x86_64-unknown-freebsd14.1"),
+                                                      ("clang", "clang/aarch64-unknown-freebsd14.1", "aarch64-unknown-freebsd14.1"),
+                                                      ("", "+sysroot", "+sysroot"),
+                                                      ("a", "a/b/c", "b/c")]
+                        compiler = fake_jll("Compiler", outer, [joinpath(inner_rel, "lib", "libgcc_s.so.1") => "compiler"])
+                        sysroot = fake_jll("Sysroot", inner, [joinpath("lib", "libgcc_s.so.1") => "sysroot"])
+                        for jlls in ([compiler, sysroot], [sysroot, compiler])
+                            mktempdir() do prefix
+                                deploy(jlls, prefix)
+                                @test read(joinpath(prefix, inner, "lib", "libgcc_s.so.1"), String) == "sysroot"
+                            end
+                        end
+                        rm(joinpath(dir, "artifacts"); recursive=true)
+                    end
+
+                    # Within one target, the first JLL given is kept
+                    first_jll = fake_jll("First", "pfx", ["f" => "first"])
+                    second_jll = fake_jll("Second", "pfx", ["f" => "second"])
+                    for (jlls, expected) in (([first_jll, second_jll], "first"), ([second_jll, first_jll], "second"))
+                        mktempdir() do prefix
+                            deploy(jlls, prefix)
+                            @test read(joinpath(prefix, "pfx", "f"), String) == expected
+                        end
+                    end
+                end
+            end
+
             @testset "compat" begin
                 # By default, the compat bound comes from the resolved version, as a caret
                 # specifier on its major and minor version.
