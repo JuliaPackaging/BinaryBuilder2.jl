@@ -38,11 +38,11 @@ build_tarballs(;
         ./usr/lib/gcrt1.o
         ./usr/lib/crt1.o
 
-        # Compiler runtimes
+        # Compiler runtimes.  `libgcc_s` comes from `GCC_support_libraries_jll` instead, for
+        # clang as well as GCC: the one Julia ships is GCC's, and GCC-built libraries need
+        # symbols that FreeBSD's lacks (e.g. `__cpu_model@GCC_4.8.0`).
         ./usr/lib/libcompiler_rt.a
         ./usr/lib/libgcc.a
-        ./usr/lib/libgcc_s.so
-        ./lib/libgcc_s.so.1
         ./usr/lib/libgcc_eh.a
         ./lib/libc++.so.1
         ./usr/lib/libcxxrt.a
