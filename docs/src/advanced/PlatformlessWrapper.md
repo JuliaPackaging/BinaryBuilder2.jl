@@ -18,6 +18,7 @@ CToolchain (CrossPlatform(Platform("x86_64", "linux"; libc = "glibc") -> Platfor
  - macOSSDK v11.1.1
  - Clang v17.0.7
  - libLLVM v17.0.7
+ - GCC_support_libraries v14.4.1
  - LLVMCompilerRT v17.0.7
  - pkgconf v3.0.0
 ```
