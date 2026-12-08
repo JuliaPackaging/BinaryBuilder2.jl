@@ -652,6 +652,15 @@ function prepare(jlls::Vector{JLLSource};
                         break
                     end
 
+                    # Drop a cached resolution whose version doesn't satisfy the request:
+                    # JLLPrefixes before v0.4.4 could resolve a JLL to the version another
+                    # slice had left in `project_dir`.
+                    if !cached_version_satisfies(package_cache["version"], jll.package.version)
+                        @debug("JLLSource cache holds a version that doesn't satisfy the request!", name=jll.package.name, uuid=string(jll.package.uuid), cached_version=package_cache["version"], requested=jll.package.version, cache_path)
+                        clear_cache!()
+                        break
+                    end
+
                     if isempty(jll.artifact_paths) || jll.package.tree_hash === nothing
                         cached_paths = package_cache["artifact_paths"]
                         tree_hash = Base.SHA1(package_cache["tree_hash"])
@@ -737,6 +746,20 @@ function prepare(jlls::Vector{JLLSource};
             end
         end
     end
+end
+
+"""
+    cached_version_satisfies(cached_version::String, requested)
+
+Return `true` if the version recorded in a JLL resolution cache (empty if resolution gave
+none) satisfies `requested`, the version (a `VersionNumber`, `VersionSpec` or `nothing`)
+the `JLLSource` asks for.
+"""
+function cached_version_satisfies(cached_version::String, requested)
+    if isempty(cached_version) || requested === nothing
+        return true
+    end
+    return VersionNumber(cached_version) in Pkg.Types.VersionSpec(requested)
 end
 
 """
