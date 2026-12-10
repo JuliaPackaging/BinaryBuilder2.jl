@@ -41,7 +41,7 @@ end
     @test select_gcc_family(6, linux) == VersionSpec("6")
     @test select_gcc_family(VersionSpec("14.4"), linux) == VersionSpec("14.4")
     # A range narrows to its newest available major version
-    @test select_gcc_family(VersionSpec("6 - 7"), linux) == VersionSpec("7")
+    @test select_gcc_family(VersionSpec("6 - 14"), linux) == VersionSpec("14")
     @test_throws "has no build for aarch64-apple-darwin" select_gcc_family(VersionSpec("6 - 7"), Platform("aarch64", "macos"))
     @test_throws "GCC 8 is not available" select_gcc_family(8, linux)
     @test_throws "GCC 6 has no build for riscv64-linux-gnu" select_gcc_family(6, riscv64)
@@ -57,7 +57,7 @@ end
     linux = CrossPlatform(host => Platform("x86_64", "linux"))
 
     # Every GCC family JLL follows `gcc_version`
-    for (gcc_version, major) in ((6, 6), ("7", 7), (9, 9), (v"14", 14), (VersionSpec("14"), 14))
+    for (gcc_version, major) in ((6, 6), ("6", 6), (v"14", 14), (VersionSpec("14"), 14))
         tc = CToolchain(linux; vendor=:gcc, gcc_version)
         versions = family_versions(tc)
         @test sort(collect(keys(versions))) == sort(collect(GCC_FAMILY_JLLS))
@@ -99,8 +99,10 @@ end
         return Pkg.Registry.registry_info(reg[uuid])
     end
 
-    # Every registered `GCC_jll` major version is listed
+    # Every registered `GCC_jll` major version is listed, except GCC 7 and 9, which have no
+    # `GCC_link_tools_jll` in General yet
     registered = sort(unique(v.major for (v, info) in registry_info(GCC_JLL_UUID).version_info if !info.yanked))
+    filter!(∉((7, 9)), registered)
     @test registered == available_gcc_majors()
 
     # The `Artifacts.toml` of each JLL release, downloaded from the package server
