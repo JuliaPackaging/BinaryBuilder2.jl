@@ -547,6 +547,24 @@ const binlib = Sys.iswindows() ? "bin" : "lib"
                 @test isfile(joinpath(prefix, binlib, "libbz2$(soext)"))
             end
 
+            @testset "different versions in different prefixes" begin
+                # An exact version that is already installed is not re-added by Pkg, so it
+                # gets resolved to whatever the environment holds: each prefix must be
+                # resolved in its own environment, not in one the other prefixes added to.
+                old_version = v"1.0.6+5"
+                prepare([JLLSource("Bzip2_jll", HostPlatform(); version=old_version)])
+                new_bzip2 = JLLSource("Bzip2_jll", HostPlatform(); target="new")
+                old_bzip2 = JLLSource("Bzip2_jll", HostPlatform(); target="old", version=old_version)
+                mktempdir() do project_dir
+                    prepare([new_bzip2, old_bzip2]; project_dir)
+                    # `project_dir` itself is left untouched
+                    @test isempty(readdir(project_dir))
+                end
+                @test old_bzip2.package.version == old_version
+                @test new_bzip2.package.version > old_version
+                @test old_bzip2.artifact_paths != new_bzip2.artifact_paths
+            end
+
             @testset "resolution cache" begin
                 old_jll_resolve_cache = BinaryBuilderSources._jll_resolve_cache[]
                 mktempdir() do dir

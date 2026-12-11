@@ -508,8 +508,11 @@ the build environment.  JLLs that already have `artifact_paths` filled out from
 a previous invocation of `prepare()` will not be re-prepared, unless `force` is
 set to `true`.
 
-`project_dir` is the Pkg environment the JLLs are resolved in.  If it is not given,
-a temporary environment is used and removed again before `prepare()` returns.
+`project_dir` is the Pkg environment the JLLs are resolved from (e.g. a universe's
+environment, so that JLLs built in it take precedence).  JLLs are resolved in groups,
+one per platform and target prefix, each in its own temporary copy of `project_dir`,
+so that different prefixes may hold different versions of the same JLL.  If
+`project_dir` is not given, an empty environment is used.
 """
 function prepare(jlls::Vector{JLLSource};
                  project_dir::Union{String,Nothing} = nothing,
@@ -652,9 +655,8 @@ function prepare(jlls::Vector{JLLSource};
                         break
                     end
 
-                    # Drop a cached resolution whose version doesn't satisfy the request:
-                    # JLLPrefixes before v0.4.4 could resolve a JLL to the version another
-                    # slice had left in `project_dir`.
+                    # Drop a cached resolution whose version doesn't satisfy the request
+                    # (e.g. one written by an older `prepare()`).
                     if !cached_version_satisfies(package_cache["version"], jll.package.version)
                         @debug("JLLSource cache holds a version that doesn't satisfy the request!", name=jll.package.name, uuid=string(jll.package.uuid), cached_version=package_cache["version"], requested=jll.package.version, cache_path)
                         clear_cache!()
@@ -687,8 +689,13 @@ function prepare(jlls::Vector{JLLSource};
             if any(isempty(jll.artifact_paths) for jll in jlls_slice)
                 @timeit to "collect_artifact_metas" begin
                     slice_deps = [jll.package for jll in jlls_slice]
-                    artifact_metas = with_jll_install_lock(depot) do
-                        collect_artifact_metas(slice_deps; platform, project_dir, pkg_depot=depot, verbose)
+                    # Resolve in a copy of `project_dir`, so that this slice neither sees nor
+                    # leaves behind the packages other slices resolved.
+                    artifact_metas = mktempdir() do slice_project_dir
+                        cp(project_dir, slice_project_dir; force=true)
+                        with_jll_install_lock(depot) do
+                            collect_artifact_metas(slice_deps; platform, project_dir=slice_project_dir, pkg_depot=depot, verbose)
+                        end
                     end
                     check_missing_strict_artifacts(artifact_metas, platform; depot)
                     art_paths = collect_artifact_paths(artifact_metas, slice_deps)
