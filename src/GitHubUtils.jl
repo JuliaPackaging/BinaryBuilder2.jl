@@ -10,8 +10,20 @@ const gh_token_override = ScopedValue{Union{Nothing,String}}(nothing)
 current_gh_token() = something(gh_token_override[], env_gh_token(), Some(nothing))
 
 # Results are cached per-token, since e.g. `gh_user()` depends on which token is active.
+# A result for which `cache_if(result)` is false is returned but not cached, so that
+# the next call asks again.
 const gh_cache::Dict{Tuple{UInt,String},Any} = Dict{Tuple{UInt,String},Any}()
-gh_cache_get!(f::Function, key::AbstractString) = get!(f, gh_cache, (hash(current_gh_token()), String(key)))
+function gh_cache_get!(f::Function, key::AbstractString; cache_if::Function = Returns(true))
+    cache_key = (hash(current_gh_token()), String(key))
+    if haskey(gh_cache, cache_key)
+        return gh_cache[cache_key]
+    end
+    result = f()
+    if cache_if(result)
+        gh_cache[cache_key] = result
+    end
+    return result
+end
 
 """
     with_gh_token(f::Function, owner, repo)
@@ -158,9 +170,11 @@ function gh_api_jq(endpoint::AbstractString, jq::AbstractString)
     return chomp(String(take!(out)))
 end
 
+# Only a repository's existence is cached: one that doesn't exist yet may be created
+# (e.g. by `gh_create()` or `gh_fork()`) later in the same session.
 function gh_repo_exists(repo::AbstractString)
     with_gh_token(repo) do
-        gh_cache_get!("repo_exists_$(repo)") do
+        gh_cache_get!("repo_exists_$(repo)"; cache_if=identity) do
             return with_gh() do gh
                 success(pipeline(`$(gh) api /repos/$(repo)`; stdout=devnull, stderr=devnull))
             end

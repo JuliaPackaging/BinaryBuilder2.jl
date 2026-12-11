@@ -285,3 +285,28 @@ end
         reset_test_zone()
     end
 end
+
+@testset "gh_cache_get!: cache_if" begin
+    using BinaryBuilder2: gh_cache, gh_cache_get!
+    key = "test_cache_if_$(rand(UInt))"
+    calls = Ref(0)
+    answer = Ref(false)
+    lookup() = gh_cache_get!(key; cache_if=identity) do
+        calls[] += 1
+        return answer[]
+    end
+    try
+        # A `false` answer (e.g. a repository that doesn't exist yet) is asked again...
+        @test lookup() == false
+        @test lookup() == false
+        @test calls[] == 2
+        # ...until it is `true`, which is then cached.
+        answer[] = true
+        @test lookup() == true
+        answer[] = false
+        @test lookup() == true
+        @test calls[] == 3
+    finally
+        filter!(((k, _),) -> k[2] != key, gh_cache)
+    end
+end
