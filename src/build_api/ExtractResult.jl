@@ -108,13 +108,13 @@ Artifacts.artifact_path(result::ExtractResult) = artifact_path(result.config.bui
 function Sandbox.SandboxConfig(result::ExtractResult; scratch_dir::String = mktempdir(), @nospecialize(kwargs...))
     meta = AbstractBuildMeta(result)
     mounts = copy(result.config.build.mounts)
-    mounts["/workspace/logs/build"] = MountInfo(artifact_path(meta.universe, result.config.build.log_artifact), MountType.ReadOnly)
-    mounts["/workspace/logs/extract"] = MountInfo(artifact_path(meta.universe, result.log_artifact), MountType.ReadOnly)
+    mounts["/workspace/logs/build"] = Bind(artifact_path(meta.universe, result.config.build.log_artifact))
+    mounts["/workspace/logs/extract"] = Bind(artifact_path(meta.universe, result.log_artifact))
     return SandboxConfig(result.config, artifact_path(result), mounts; scratch_dir, env=result.config.build.env)
 end
 function runshell(result::ExtractResult; verbose::Bool = false, shell::Cmd = `/bin/bash`)
     mktempdir() do scratch_dir
-        run(result.config.build.exe, SandboxConfig(result; verbose, scratch_dir), ignorestatus(shell))
+        run(SandboxConfig(result; verbose, scratch_dir), ignorestatus(shell))
     end
 end
 
