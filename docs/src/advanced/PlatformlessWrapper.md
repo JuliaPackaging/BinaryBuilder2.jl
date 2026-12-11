@@ -4,9 +4,10 @@
 PlatformlessWrapper
 ```
 
-Example usage with a `CToolchain` from `BinaryBuilderToolchains`:
+Example usage with a `CToolchain` from `BinaryBuilderToolchains` (the JLL versions it
+lists change as new builds are registered):
 
-```jldoctest
+```jldoctest; filter = r"^ - (\w+) v[0-9.]+$"m => s" - \1"
 julia> using BinaryBuilder2, BinaryBuilderToolchains
 
 julia> pw_ct = CToolchain(; vendor=:clang)
@@ -18,7 +19,7 @@ CToolchain (CrossPlatform(Platform("x86_64", "linux"; libc = "glibc") -> Platfor
  - macOSSDK v11.1.1
  - Clang v17.0.7
  - libLLVM v17.0.7
- - GCC_support_libraries v14.4.1
+ - GCC_support_libraries v14.4.2
  - LLVMCompilerRT v17.0.7
  - pkgconf v3.0.0
 ```
