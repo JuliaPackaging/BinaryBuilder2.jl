@@ -86,8 +86,10 @@ int main() {
                     @testset "C++ include dir" begin
                         p, out = capture_output(setenv(`bash -c "\$CXX -v -E -x c++ /dev/null -o /dev/null"`, env))
                         @test success(p)
-                        # (On macOS the compiler's triplet carries the default deployment target's darwin version)
-                        @test occursin(Regex("/$(arch(target))-[^/]+/include/c\\+\\+/$(gcc_version)\\n"), out)
+                        # (On macOS the compiler's triplet carries the default deployment target's darwin version.
+                        # The directory is named for GCC's own version, which shares only its major and minor
+                        # versions with `GCC_jll`'s.)
+                        @test occursin(Regex("/$(arch(target))-[^/]+/include/c\\+\\+/$(gcc_version.major)\\.$(gcc_version.minor)\\.\\d+\\n"), out)
                     end
 
                     @testset "C++ iostream" begin

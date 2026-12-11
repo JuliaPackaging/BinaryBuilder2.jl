@@ -76,9 +76,11 @@ end
     tc = CToolchain(linux; vendor=:clang, cxx_runtime=:libstdcxx, gcc_version=6)
     @test get_jll(tc, "GCC_jll") === nothing
     @test all(v.major == 6 for v in values(family_versions(tc)))
-    # ... but not with libc++ and compiler-rt, nor does the bootstrap compiler
+    # ... but with libc++ and compiler-rt it gets only GCC's `libgcc_s`, from the newest
+    # `GCC_support_libraries_jll`, whatever `gcc_version` is
     tc = CToolchain(linux; vendor=:clang, cxx_runtime=:libcxx, compiler_runtime=:compiler_rt, gcc_version=8)
-    @test isempty(family_versions(tc))
+    @test collect(keys(family_versions(tc))) == ["GCC_support_libraries_jll"]
+    # The bootstrap compiler doesn't use the GCC family either
     if bootstrap_vendors_available()
         @test CToolchain(linux; vendor=:gcc_bootstrap, gcc_version=8).binutils_toolchain.gcc_version.major == 14
     end
