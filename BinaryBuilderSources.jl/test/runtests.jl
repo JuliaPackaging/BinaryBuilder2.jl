@@ -614,6 +614,28 @@ const binlib = Sys.iswindows() ? "bin" : "lib"
                         @test all(isdir, ccache_dep.artifact_paths)
                         @test haskey(TOML.parsefile(cache_path), "dep_uuids")
 
+                        # A cached version that doesn't satisfy the requested version is dropped,
+                        # and the slice resolved again.
+                        ccache_version = VersionNumber(TOML.parsefile(cache_path)[ccache_uuid]["version"])
+                        versioned_cache_path(dep) = joinpath(
+                            BinaryBuilderSources.jll_resolve_cache(BinaryBuilderSources.jll_cache_name(
+                                [dep], Pkg.Registry.reachable_registries(; depots=[jll_depot]),
+                            )),
+                            "cache.toml",
+                        )
+                        ccache_dep = JLLSource("Ccache_jll", HostPlatform(); version=ccache_version)
+                        prepare([ccache_dep])
+                        versioned_cache = versioned_cache_path(JLLSource("Ccache_jll", HostPlatform(); version=ccache_version))
+                        cache = TOML.parsefile(versioned_cache)
+                        cache[ccache_uuid]["version"] = "0.0.1"
+                        cache[ccache_uuid]["artifact_paths"] = [fake_artifact]
+                        open(io -> TOML.print(io, cache), versioned_cache; write=true)
+                        ccache_dep = JLLSource("Ccache_jll", HostPlatform(); version=ccache_version)
+                        prepare([ccache_dep])
+                        @test BinaryBuilderSources.canonical_artifact_path(fake_artifact) ∉ ccache_dep.artifact_paths
+                        @test ccache_dep.package.version == ccache_version
+                        @test TOML.parsefile(versioned_cache)[ccache_uuid]["version"] == string(ccache_version)
+
                         # A JLL that tracks a branch is resolved from scratch every time, and
                         # never written into the cache; it keeps tracking that branch afterwards.
                         rm(joinpath(dir, "jll_resolve_cache"); recursive=true)
