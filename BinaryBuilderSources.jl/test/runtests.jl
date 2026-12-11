@@ -1041,6 +1041,18 @@ end
         requested_jll = JLLSource(PackageSpec(; name="Root_jll", version=v"1.0.0"), HostPlatform())
         @test spec_hash(requested_jll; registries=root_v2) == spec_hash(requested_jll; registries=base)
 
+        # Registering a new version can split the version ranges of the existing ones
+        # (here `["1.0"]` becomes `["1.0.0"]` and `["1.1-1"]`, as Registrator does).
+        # What the requested version depends on is unchanged, and so must its slice be.
+        root_ranged = [make_registry(joinpath(dir, "root_ranged");
+                                     range_deps=Dict("Root_jll" => Dict("1.0" => ["Leaf_jll"])))]
+        root_split = [make_registry(joinpath(dir, "root_split");
+                                    versions=Dict("Root_jll" => ["1.0.0", "1.1.0"]),
+                                    range_deps=Dict("Root_jll" => Dict("1.0.0" => ["Leaf_jll"], "1.1-1" => ["Other_jll"])))]
+        root_v1_0 = PackageSpec(; name="Root_jll", version=v"1.0.0")
+        @test registry_slice_hash(root_v1_0, root_split) == registry_slice_hash(root_v1_0, root_ranged)
+        @test registry_slice_hash(root, root_split) != registry_slice_hash(root, root_ranged)
+
         # We never install a JLL's wrapper code, so new releases of `JLLWrappers` (and of
         # anything only it reaches) must not change the slice of a JLL that uses it,
         # whether we reach it as a dependency or start from it as a pinned JLL's root.

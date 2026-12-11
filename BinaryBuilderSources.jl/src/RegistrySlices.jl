@@ -133,20 +133,25 @@ function registry_entry_hash(reg::RegistryInstance, entry::PkgEntry,
         vinfo = info.version_info[v]
         println(io, "  ", v, " = ", vinfo.git_tree_sha1, vinfo.yanked ? " (yanked)" : "")
     end
-    # `deps`/`compat` are `Dict`s keyed by `VersionRange`, so sort them into a stable order.
+    # `deps`/`compat` are `Dict`s keyed by `VersionRange`.  Hash what applies to each
+    # version rather than the ranges themselves: registering a new version can rewrite
+    # those ranges (e.g. split `["1.0.1-1"]` into `["1.0.1"]` and `["1.0.2-1"]`)
+    # without changing what any existing version depends on.
     for (name, table) in (("deps", info.deps), ("compat", info.compat),
                           ("weak_deps", info.weak_deps), ("weak_compat", info.weak_compat))
-        for vr in matching_ranges(table, available)
-            entries = table[vr]
-            if entries isa AbstractSet
-                # Pkg 1.13: the deps of a version range are a set of UUIDs.
-                for dep in sort!(collect(entries); by=string)
-                    println(io, "  ", name, "[", vr, "] ", dep)
+        for v in available
+            lines = String[]
+            for vr in matching_ranges(table, [v])
+                entries = table[vr]
+                if entries isa AbstractSet
+                    # Pkg 1.13: the deps of a version range are a set of UUIDs.
+                    append!(lines, string.(entries))
+                else
+                    append!(lines, ("$(dep_name) = $(dep)" for (dep_name, dep) in entries))
                 end
-            else
-                for dep_name in sort!(collect(keys(entries)))
-                    println(io, "  ", name, "[", vr, "] ", dep_name, " = ", entries[dep_name])
-                end
+            end
+            for line in sort!(lines)
+                println(io, "  ", name, "[", v, "] ", line)
             end
         end
     end
