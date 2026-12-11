@@ -66,6 +66,7 @@ julia> debug_logger = ConsoleLogger(stderr, Logging.Debug)
 │     - JLLSource LinuxKernelHeaders_jll gcc/aarch64-linux-gnu/usr sha1:9dc8b93248cd24d5e4ea90c01856a6553e69ba22
 │     - JLLSource Glibc_jll gcc/aarch64-linux-gnu sha1:f48edfeeb834732af7cea2caec502b42e6519b2d
 │     - JLLSource GCC_jll gcc sha1:d74cb5b93fcac07759ac3bdde8f450668e877940
+│     - JLLSource GCC_link_tools_jll gcc sha1:c396ed597867775da7af0216e059e3dd9b53e810
 │     - JLLSource GCC_support_libraries_jll gcc sha1:262d7535a798070bd1bc3cb791ee9cf4e6838cdb
 │     - JLLSource GCC_crt_objects_jll gcc sha1:43f8c8448210e34e95e9b91cf9e607240c9d7ee3
 │     - JLLSource LibStdCxx_jll gcc sha1:b66b45d43925f9375efef1be896935d2a6fc11aa
@@ -114,6 +115,7 @@ julia> debug_logger = ConsoleLogger(stderr, Logging.Debug)
 │     - JLLSource LinuxKernelHeaders_jll gcc/aarch64-linux-gnu/usr sha1:9dc8b93248cd24d5e4ea90c01856a6553e69ba22
 │     - JLLSource Glibc_jll gcc/aarch64-linux-gnu sha1:f48edfeeb834732af7cea2caec502b42e6519b2d
 │     - JLLSource GCC_jll gcc sha1:d74cb5b93fcac07759ac3bdde8f450668e877940
+│     - JLLSource GCC_link_tools_jll gcc sha1:c396ed597867775da7af0216e059e3dd9b53e810
 │     - JLLSource GCC_support_libraries_jll gcc sha1:262d7535a798070bd1bc3cb791ee9cf4e6838cdb
 │     - JLLSource GCC_crt_objects_jll gcc sha1:43f8c8448210e34e95e9b91cf9e607240c9d7ee3
 │     - JLLSource LibStdCxx_jll gcc sha1:b66b45d43925f9375efef1be896935d2a6fc11aa
@@ -167,6 +169,7 @@ julia> debug_logger = ConsoleLogger(stderr, Logging.Debug)
 │     - JLLSource LinuxKernelHeaders_jll gcc/aarch64-linux-gnu/usr sha1:9dc8b93248cd24d5e4ea90c01856a6553e69ba22
 │     - JLLSource Glibc_jll gcc/aarch64-linux-gnu sha1:f48edfeeb834732af7cea2caec502b42e6519b2d
 │     - JLLSource GCC_jll gcc sha1:d74cb5b93fcac07759ac3bdde8f450668e877940
+│     - JLLSource GCC_link_tools_jll gcc sha1:c396ed597867775da7af0216e059e3dd9b53e810
 │     - JLLSource GCC_support_libraries_jll gcc sha1:262d7535a798070bd1bc3cb791ee9cf4e6838cdb
 │     - JLLSource GCC_crt_objects_jll gcc sha1:43f8c8448210e34e95e9b91cf9e607240c9d7ee3
 │     - JLLSource LibStdCxx_jll gcc sha1:b66b45d43925f9375efef1be896935d2a6fc11aa
@@ -215,6 +218,7 @@ julia> debug_logger = ConsoleLogger(stderr, Logging.Debug)
 │     - JLLSource LinuxKernelHeaders_jll gcc/aarch64-linux-gnu/usr sha1:9dc8b93248cd24d5e4ea90c01856a6553e69ba22
 │     - JLLSource Glibc_jll gcc/aarch64-linux-gnu sha1:f48edfeeb834732af7cea2caec502b42e6519b2d
 │     - JLLSource GCC_jll gcc sha1:d74cb5b93fcac07759ac3bdde8f450668e877940
+│     - JLLSource GCC_link_tools_jll gcc sha1:c396ed597867775da7af0216e059e3dd9b53e810
 │     - JLLSource GCC_support_libraries_jll gcc sha1:262d7535a798070bd1bc3cb791ee9cf4e6838cdb
 │     - JLLSource GCC_crt_objects_jll gcc sha1:43f8c8448210e34e95e9b91cf9e607240c9d7ee3
 │     - JLLSource LibStdCxx_jll gcc sha1:b66b45d43925f9375efef1be896935d2a6fc11aa

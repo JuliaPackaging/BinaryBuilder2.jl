@@ -55,18 +55,15 @@ include(joinpath(pkgdir(BinaryBuilderAuditor), "test", "CodeSignatureUtils.jl"))
         end
     end
 
-    # The JLL loads on this (Linux) host, through the plain library paths
+    # The JLL loads on this (Linux) host, through the plain library paths.  It is loaded
+    # from the universe's environment, which holds it and our LazyJLLWrappers.
     in_universe(meta.universe) do env
-        mktempdir() do project
-            code = """
-            using Pkg, Test
-            Pkg.develop(; path=$(repr(jll_dir(package_result))), io=devnull)
-            using FrameworkExample_jll
-            @test FrameworkExample_jll.is_available()
-            @test endswith(FrameworkExample_jll.libmult_path, "libMult.so")
-            @test ccall((:mult, libmult), Cint, (Cint, Cint), 3, 4) == 12
-            """
-            @test success(run(addenv(`$(Base.julia_cmd()) --project=$(project) -e $(code)`, env)))
-        end
+        code = """
+        using FrameworkExample_jll, Test
+        @test FrameworkExample_jll.is_available()
+        @test endswith(FrameworkExample_jll.libmult_path, "libMult.so")
+        @test ccall((:mult, libmult), Cint, (Cint, Cint), 3, 4) == 12
+        """
+        @test success(run(addenv(`$(Base.julia_cmd()) --project=$(BinaryBuilder2.environment_path(meta.universe)) -e $(code)`, env)))
     end
 end

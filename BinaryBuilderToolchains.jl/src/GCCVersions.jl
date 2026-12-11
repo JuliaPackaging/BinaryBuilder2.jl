@@ -13,10 +13,9 @@ const GCC_LINK_TOOLS_JLL_UUID = Base.UUID("945d6cbe-18fe-53fc-b812-7fca3079953b"
 const GCC_MAJOR_VERSIONS = [
     # No aarch64-darwin or RISC-V port; no MemorySanitizer libstdc++
     6  => p -> !(Sys.isapple(p) && arch(p) == "aarch64") && arch(p) != "riscv64" && sanitize(p) != "memory",
-    # GCC 7 and 9 have no `GCC_link_tools_jll` in General yet.  Once they do:
-    # # No aarch64-darwin port; no MemorySanitizer libstdc++
-    # 7  => p -> !(Sys.isapple(p) && arch(p) == "aarch64") && sanitize(p) != "memory",
-    # 9  => p -> !(Sys.isapple(p) && arch(p) == "aarch64") && sanitize(p) != "memory",
+    # No aarch64-darwin port; no MemorySanitizer libstdc++
+    7  => p -> !(Sys.isapple(p) && arch(p) == "aarch64") && sanitize(p) != "memory",
+    9  => p -> !(Sys.isapple(p) && arch(p) == "aarch64") && sanitize(p) != "memory",
     14 => p -> true,
 ]
 
