@@ -35,6 +35,7 @@ testsuite = Dict{String,Expr}(
     "CToolchain/macos_sdk" => include_test("CToolchain/macos_sdk.jl"),
     "CToolchain/gcc_runtimes" => include_test("CToolchain/gcc_runtimes.jl"),
     "CToolchain/gcc_version" => include_test("CToolchain/gcc_version.jl"),
+    "FortranToolchain" => include_test("FortranToolchainTests.jl"),
     "CMakeToolchain/basic" => include_test("CMakeToolchain/basic.jl"),
     "CMakeToolchain/search_paths" => include_test("CMakeToolchain/search_paths.jl"),
 )
@@ -44,6 +45,9 @@ if Sys.ARCH != :x86_64
 end
 for target in supported_platforms(CToolchain)
     testsuite["CToolchain/compile_all/$(triplet(target))"] = target_test("CToolchain/compile_all.jl", CToolchain, target)
+end
+for target in supported_platforms(FortranToolchain)
+    testsuite["FortranToolchain/compile_all/$(triplet(target))"] = target_test("FortranToolchain/compile_all.jl", FortranToolchain, target)
 end
 for target in supported_platforms(CMakeToolchain)
     testsuite["CMakeToolchain/compile_all/$(triplet(target))"] = target_test("CMakeToolchain/compile_all.jl", CMakeToolchain, target)
