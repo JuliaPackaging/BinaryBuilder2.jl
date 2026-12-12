@@ -86,7 +86,9 @@ Return the number of bits in the architecture of the given Platform.
 Usually either 32 or 64.
 """
 function nbits(p::AbstractPlatform)
-    if arch(p) ∈ ("x86_64", "aarch64", "powerpc64le", "riscv64")
+    if os(p) == "wasi" && arch(p) in ("wasm32", "wasm64")
+        return arch(p) == "wasm32" ? 32 : 64
+    elseif arch(p) ∈ ("x86_64", "aarch64", "powerpc64le", "riscv64")
         return 64
     elseif arch(p) ∈ ("i686", "armv7l", "armv6l")
         return 32
@@ -106,7 +108,9 @@ Return the processor family of the architecture of the given Platform.
 Usually one of "intel", "arm" or "power".
 """
 function proc_family(p::AbstractPlatform)
-    if arch(p) in ("x86_64", "i686")
+    if os(p) == "wasi" && arch(p) in ("wasm32", "wasm64")
+        return "wasm"
+    elseif arch(p) in ("x86_64", "i686")
         return "intel"
     elseif arch(p) in ("armv6l", "armv7l", "aarch64")
         return "arm"
@@ -125,12 +129,14 @@ proc_family(cp::CrossPlatform) = proc_family(cp.target)
 """
     exeext(p::AbstractPlatform)
 
-Return the executable extension for the given platform.  Currently only Windows
-platforms return ".exe", all other platforms return "".
+Return the executable extension for the given platform.  Windows returns ".exe", WASI
+returns ".wasm", and other platforms return "".
 """
 function exeext(p::AbstractPlatform)
     if Sys.iswindows(p)
         return ".exe"
+    elseif os(p) == "wasi"
+        return ".wasm"
     else
         return ""
     end
@@ -141,13 +147,15 @@ exeext(cp::CrossPlatform) = exeext(cp.target)
 """
     dlext(p::AbstractPlatform)
 
-Return the dynamic library extension for the given platform.
+Return the dynamic library extension for the given platform, or `nothing` on WASI.
 """
 function dlext(p::AbstractPlatform)
     if Sys.iswindows(p)
         return ".dll"
     elseif Sys.isapple(p)
         return ".dylib"
+    elseif os(p) == "wasi"
+        return nothing
     else
         return ".so"
     end
