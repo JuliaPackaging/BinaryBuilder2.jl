@@ -26,6 +26,7 @@ function build_pair(platform, zsrc, pngsrc, out)
         "-DUNIX=ON", "-DZLIB_BUILD_TESTING=OFF", "-DZLIB_BUILD_SHARED=OFF", "-DZLIB_BUILD_STATIC=ON",
     ])
     pngtime = @elapsed png_archive = build_archive(platform, libpng, pngsrc, png, [
+        "-DUNIX=ON",
         "-DPNG_SHARED=OFF", "-DPNG_STATIC=ON", "-DPNG_TESTS=OFF", "-DPNG_TOOLS=OFF",
         "-DZLIB_LIBRARY=$z_archive", "-DZLIB_INCLUDE_DIR=$z/include",
     ])
