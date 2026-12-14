@@ -278,9 +278,9 @@ versions that happen to resolve today, because a new version of any of them is e
 the kind of registry change that should invalidate the cache.  The one exception is
 `pkg` itself, when it is resolved from its registry entry and requests particular
 versions (see [`requested_versions`](@ref)): only those versions of it can resolve, so
-we hash only them and walk only their dependencies.  We do not walk weak
-dependencies, as they can never pull a package into a resolution; their compat bounds
-are still part of each entry's hash (see [`registry_entry_hash`](@ref)).  Walking them
+we hash only them and walk only their dependencies, and leave out a registry that has
+none of them.  We do not walk weak dependencies, as they can never pull a package into a
+resolution; their compat bounds are still part of each entry's hash (see [`registry_entry_hash`](@ref)).  Walking them
 too would reach most of `General` (e.g. `LazyJLLWrappers` reaches `JET` through a
 chain of package extensions), at which point every `General` commit would invalidate
 everything.  Without them, these closures are small: a leaf JLL reaches a handful of
@@ -327,10 +327,14 @@ function registry_slice_hash(pkg::PkgSpec, registries::Vector{RegistryInstance})
             entry = get(reg.pkgs, uuid, nothing)
             entry === nothing && continue
             entry_versions = (versions !== nothing && uuid in roots) ? versions : nothing
-            push!(entry_hashes, (string(reg.uuid, "/", uuid), registry_entry_hash(reg, entry, entry_versions)))
-
             info = entry_info(reg, entry)
             available = matching_versions(info, entry_versions)
+            # A registry that has none of the requested versions (such as a `Universe`'s
+            # local registry that holds another version of `pkg`) has no say in what `pkg`
+            # resolves to.
+            isempty(available) && continue
+            push!(entry_hashes, (string(reg.uuid, "/", uuid), registry_entry_hash(reg, entry, entry_versions)))
+
             for vr in matching_ranges(info.deps, available)
                 deps = info.deps[vr]
                 # Older Pkgs map names to UUIDs; Pkg 1.13 has a set of UUIDs.
