@@ -1069,6 +1069,13 @@ end
         end
         @test registry_slice_hash(PackageSpec(; name="Root_jll", version="1"), root_bumped) !=
               registry_slice_hash(PackageSpec(; name="Root_jll", version="1"), base)
+        # A registry without any requested version (e.g. a `Universe`'s local registry, after
+        # packaging another version of the package) must not change the slice either.
+        directory_v2 = make_directory_registry(joinpath(dir, "directory_v2"); versions=Dict("Leaf_jll" => ["2.0.0"]))
+        leaf_v1 = PackageSpec(; name="Leaf_jll", version=v"1.0.0")
+        @test registry_slice_hash(leaf_v1, [directory_v2; base]) == registry_slice_hash(leaf_v1, base)
+        leaf = PackageSpec(; name="Leaf_jll")
+        @test registry_slice_hash(leaf, [directory_v2; base]) != registry_slice_hash(leaf, base)
         root_v2 = [make_registry(joinpath(dir, "root_v2"); versions=Dict("Root_jll" => ["1.0.0", "2.0.0"]),
                                  range_deps=Dict("Root_jll" => Dict("2" => ["Other_jll"])))]
         root_v2_bumped = [make_registry(joinpath(dir, "root_v2_bumped");
