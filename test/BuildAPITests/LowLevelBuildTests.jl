@@ -480,6 +480,6 @@ end
     @test extract_result.status == :success
 
     # The cache the build rebuilt went into the build's own `/etc` overlay, not the layer
-    layer_cache = joinpath(first(build_result.mounts["/etc"].host_paths), "ld.so.cache")
+    layer_cache = joinpath(first(build_result.mounts["/etc"].sources), "ld.so.cache")
     @test !occursin("bb2probe", read(layer_cache, String))
 end

@@ -22,7 +22,7 @@ struct AuditorToolchain <: AbstractToolchain
                     "CCTools_jll",
                     macos_sdk_platform(platform);
                     uuid=Base.UUID("1e42d1a4-ec21-5f39-ae07-c1fb720fbc4b"),
-                    version=v"986.0.1",
+                    version=v"986.0.3",
                 ),
                 # `ldid` re-signs the Mach-O files that the auditor modifies.  `ldid_jll`
                 # places no bound on `libplist_jll`, but links against `libplist-2.0.so.3`,

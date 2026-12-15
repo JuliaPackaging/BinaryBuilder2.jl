@@ -79,7 +79,7 @@ function binutils_jll_source_selection(vendor, platform)
                 "CCTools_jll",
                 macos_sdk_platform(platform);
                 uuid=Base.UUID("1e42d1a4-ec21-5f39-ae07-c1fb720fbc4b"),
-                version=v"986.0.1",
+                version=v"986.0.3",
                 target=simple_vendor,
             ),
         ])
