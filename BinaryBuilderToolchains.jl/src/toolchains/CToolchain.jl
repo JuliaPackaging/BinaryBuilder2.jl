@@ -716,6 +716,29 @@ function Base.show(io::IO, toolchain::CToolchain)
     end
 end
 
+"""
+    gcc_runtime_libdir(target::AbstractPlatform)
+
+The directory, relative to an installation of the GCC JLLs, of its target runtime libraries
+(`libgcc_s`, `libgfortran`, ...): `<triplet>/lib64` on 64-bit Linux apart from riscv64,
+`<triplet>/lib` everywhere else, where `<triplet>` is `gcc_jll_triplet(target)`.
+"""
+function gcc_runtime_libdir(target::AbstractPlatform)
+    lib64 = Sys.islinux(target) && nbits(target) == 64 && arch(target) != "riscv64"
+    return joinpath(gcc_jll_triplet(target), lib64 ? "lib64" : "lib")
+end
+
+"""
+    clang_libdir(target::AbstractPlatform)
+
+A library directory, relative to the deployment prefix, that a Clang `CToolchain`'s
+`clang` searches without being told to: `usr/lib` of its sysroot
+(`clang/<triplet>`), or the MinGW `<triplet>/lib` under its sysroot (`clang/`) for Windows.
+"""
+function clang_libdir(target::AbstractPlatform)
+    return joinpath("clang", toolchain_jll_triplet(target), Sys.iswindows(target) ? "lib" : "usr/lib")
+end
+
 function get_jll(deps::Vector{JLLSource}, name::String)
     for jll in deps
         if jll.package.name == name
@@ -1038,9 +1061,7 @@ function gcc_wrappers(toolchain::CToolchain, dir::String)
                 # precedence over anything else.  In this way for example we avoid libraries
                 # from `CompilerSupportLibraries_jll` in `${libdir}` are picked up by mistake.
                 @warn("TODO: determine if this flag prepending is actually needed", maxlog=1)
-                # GCC installs them to `lib64` only on 64-bit Linux other than riscv64.
-                lib64 = Sys.islinux(p) && nbits(p) == 64 && arch(p) != "riscv64"
-                libdir = "$(toolchain_prefix)/$(gcc_target_triplet(p))/lib" * (lib64 ? "64" : "")
+                libdir = "$(toolchain_prefix)/$(gcc_runtime_libdir(p))"
                 append_flags(io, :POST, ["-L$(libdir)", "-Wl,-rpath-link,$(libdir)"])
             end
         end
@@ -1209,7 +1230,7 @@ function clang_wrappers(toolchain::CToolchain, dir::String)
             # On FreeBSD, clang links `-lgcc_s` but searches only `<sysroot>/usr/lib`; point
             # it at GCC's `libgcc_s` from `GCC_support_libraries_jll`.
             if Sys.isfreebsd(p)
-                libdir = "$(toolchain_prefix)/$(gcc_jll_triplet(p))/lib"
+                libdir = "$(toolchain_prefix)/$(gcc_runtime_libdir(p))"
                 append_flags(io, :POST, ["-L$(libdir)", "-Wl,-rpath-link,$(libdir)"])
             end
 
