@@ -711,6 +711,26 @@ const binlib = Sys.iswindows() ? "bin" : "lib"
                 end
             end
 
+            @testset "missing artifacts" begin
+                windows = Platform("x86_64", "windows")
+                function missing_warnings(jll)
+                    logs, _ = Test.collect_test_logs(() -> prepare([jll]))
+                    return filter(startswith("Missing direct dependencies"), [string(log.message) for log in logs])
+                end
+
+                # `Wayland_jll` has no artifact for Windows, but some of its dependencies do.
+                # The warning is repeated when the same JLL is prepared again.
+                for _ in 1:2
+                    wayland_dep = JLLSource("Wayland_jll", windows)
+                    @test startswith(only(missing_warnings(wayland_dep)),
+                                     r"Missing direct dependencies for platform x86_64-w64-mingw32: Wayland_jll v\S+\n")
+                    @test !isempty(wayland_dep.artifact_paths)
+                end
+                # `GLFW_jll` has one, so that the dependencies it only uses on other platforms
+                # (such as `Wayland_jll`) are not worth a warning.
+                @test isempty(missing_warnings(JLLSource("GLFW_jll", windows)))
+            end
+
             # Test that installing a specific platform works:
             local foreign_platform
             if Sys.isapple()

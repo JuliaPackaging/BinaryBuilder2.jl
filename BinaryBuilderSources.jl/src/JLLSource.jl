@@ -698,6 +698,7 @@ function prepare(jlls::Vector{JLLSource};
                         end
                     end
                     check_missing_strict_artifacts(artifact_metas, platform; depot)
+                    missing_direct = warn_missing_artifacts(artifact_metas, slice_deps, platform)
                     art_paths = collect_artifact_paths(artifact_metas, slice_deps)
                 end
                 for jll in jlls_slice
@@ -720,8 +721,9 @@ function prepare(jlls::Vector{JLLSource};
                 end
 
                 # Write out the result into a cache so we don't have to go through this resolution again.
-                # Only do that if all jll's had a `tree_hash`:
-                if !slice_tracks_branch && all(jll.package.tree_hash !== nothing for jll in jlls_slice)
+                # Only do that if all jll's had a `tree_hash`, and an artifact: loading the slice
+                # from the cache wouldn't repeat the warning about the missing ones.
+                if !slice_tracks_branch && isempty(missing_direct) && all(jll.package.tree_hash !== nothing for jll in jlls_slice)
                     # Record here all recursive dependencies of the slice_deps, so that if we know one of
                     # these is changed (e.g. by being built as part of the current universe), then we
                     # invalidate this entire slice.
@@ -800,6 +802,27 @@ function check_missing_strict_artifacts(artifact_metas::Dict, platform::Abstract
         end
     end
     return artifact_metas
+end
+
+"""
+    warn_missing_artifacts(artifact_metas::Dict, dependencies::Vector{PkgSpec}, platform::AbstractPlatform)
+
+Emit a single warning listing those of the directly requested `dependencies` that have no
+artifact for `platform`, and return them.  `prepare()` gives such a JLL only the artifacts
+of its own dependencies, so that a build may succeed without the features that need it.
+The message starts with the same line as BinaryBuilder's, which CI can look for: `Missing
+direct dependencies for platform <triplet>: <name> v<version>, ...`.
+"""
+function warn_missing_artifacts(artifact_metas::Dict, dependencies::Vector{PkgSpec}, platform::AbstractPlatform)
+    dependency_uuids = Set(dep.uuid for dep in dependencies)
+    missing_direct = sort!(String["$(pkg.name) v$(pkg.version)" for (pkg, meta) in artifact_metas
+                                  if pkg.uuid in dependency_uuids && isempty(meta["paths"])])
+    if !isempty(missing_direct)
+        @warn("""
+            Missing direct dependencies for platform $(triplet(platform)): $(join(missing_direct, ", "))
+            They have no artifact for this platform, so nothing of their own is installed.""")
+    end
+    return missing_direct
 end
 
 # Locate the (Stdlib)Artifacts.toml of a JLL installed by `collect_artifact_metas()`
