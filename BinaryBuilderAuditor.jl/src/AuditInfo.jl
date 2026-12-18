@@ -2,9 +2,13 @@ using JLLGenerator
 export AuditInfo, AuditDependencyInfo
 
 struct AuditDependencyInfo
-    # library products of the JLL, for the platform being audited
+    # Library products of the JLL, for the platform being audited
     libs::Vector{AbstractJLLProduct}
+    # Where its artifact is unpacked, if it is
+    artifact_dir::Union{Nothing,String}
 end
+AuditDependencyInfo(libs::Vector{<:AbstractJLLProduct}; artifact_dir::Union{Nothing,String} = nothing) =
+    AuditDependencyInfo(libs, artifact_dir)
 
 struct AuditLibraryInfo
     # The JLL's package name, e.g. `:Zlib_jll`

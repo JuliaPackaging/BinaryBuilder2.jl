@@ -259,11 +259,13 @@ end
     get_library_products(jll::JLLInfo, platform::AbstractPlatform) = get_library_products(select_platform(jll, platform))
     deps = Dict{Symbol,AuditDependencyInfo}()
     for dep in dep_jll_infos
-        deps[Symbol(dep.name, "_jll")] = AuditDependencyInfo(get_library_products(dep, platform))
+        deps[Symbol(dep.name, "_jll")] = AuditDependencyInfo(get_library_products(dep, platform);
+                                                             artifact_dir = dep_artifact_dir(meta, dep, platform))
     end
     # Get libraries for all inter-dependencies
     for (inter_dep_name, inter_dep) in config.inter_deps
-        deps[Symbol(inter_dep_name, "_jll")] = AuditDependencyInfo(inter_dep.audit_result.jll_lib_products)
+        deps[Symbol(inter_dep_name, "_jll")] = AuditDependencyInfo(inter_dep.audit_result.jll_lib_products;
+                                                                   artifact_dir = artifact_path(inter_dep))
     end
     return with_trace(config, "bb2.audit_passes") do; audit!(
         artifact_dir,
@@ -277,6 +279,24 @@ end
         config = config.audit_config,
         kwargs...
     ); end
+end
+
+"""
+    dep_artifact_dir(meta, jll_info, platform)
+
+The directory that a dependency's artifact for `platform` is unpacked in, within the
+universe's depot, or `nothing` if it is not there or the JLL has no artifact (its
+libraries are bundled with Julia).
+"""
+function dep_artifact_dir(meta, jll_info::JLLInfo, platform::AbstractPlatform)
+    build = try
+        select_platform(jll_info, platform)
+    catch
+        return nothing
+    end
+    isa(build.artifact, JLLArtifactBinding) || return nothing
+    dir = artifact_path(meta.universe, build.artifact.treehash)
+    return isdir(dir) ? dir : nothing
 end
 
 function find_unlocatable_products(config::ExtractConfig, prefix)
