@@ -163,6 +163,7 @@ function gfortran_jll_source_selection(platform::CrossPlatform, gfortran_version
     )
     resolve_versions!([gfortran_jll]; julia_version=nothing)
     version = gfortran_jll.package.version
+    check_gcc_binutils(version, binutils_version, platform.target)
     family_spec = VersionSpec("$(version.major).$(version.minor)")
     libgfortran_platform["libgfortran_version"] = string(VersionNumber(libgfortran_major(version)))
 

@@ -17,7 +17,22 @@ const GCC_MAJOR_VERSIONS = [
     7  => p -> !(Sys.isapple(p) && arch(p) == "aarch64") && !uses_msan(p),
     9  => p -> !(Sys.isapple(p) && arch(p) == "aarch64") && !uses_msan(p),
     14 => p -> true,
+    15 => p -> true,
 ]
+
+"""
+    check_gcc_binutils(gcc_version::VersionNumber, binutils_version::VersionNumber, target::AbstractPlatform)
+
+Throws an `ArgumentError` if `Binutils_jll` `binutils_version` can't assemble what GCC
+`gcc_version` generates for `target`: for riscv64, GCC 15 passes the assembler extensions
+(e.g. `zca`, implied by `c`) that binutils 2.41 doesn't know.
+"""
+function check_gcc_binutils(gcc_version::VersionNumber, binutils_version::VersionNumber, target::AbstractPlatform)
+    if gcc_version.major >= 15 && arch(target) == "riscv64" && binutils_version < v"2.47"
+        throw(ArgumentError("GCC $(gcc_version.major) for $(triplet(target)) needs `binutils_version` v2.47.1 or later, not v$(binutils_version)"))
+    end
+    return nothing
+end
 
 """
     available_gcc_majors(target::Union{Nothing,AbstractPlatform} = nothing)
