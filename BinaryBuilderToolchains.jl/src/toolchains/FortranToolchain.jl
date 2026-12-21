@@ -26,7 +26,7 @@ GFortran for libgfortran 5 or an untagged target.  A `gfortran_version` that dis
 with the tag is an `ArgumentError`.
 
 `lock_microarchitecture`, `wrapper_prefixes`, `env_prefixes`, `glibc_version`,
-`extra_ldflags` and `extra_libdirs` work as in `CToolchain`; `extra_fflags` are added to
+`binutils_version`, `extra_ldflags` and `extra_libdirs` work as in `CToolchain`; `extra_fflags` are added to
 every compilation, like `CToolchain`'s `extra_cflags`.
 """
 struct FortranToolchain <: AbstractToolchain
@@ -44,6 +44,7 @@ struct FortranToolchain <: AbstractToolchain
     function FortranToolchain(platform::CrossPlatform;
                               gfortran_version = nothing,
                               glibc_version = :oldest,
+                              binutils_version = default_binutils_version,
                               env_prefixes = [""],
                               wrapper_prefixes = ["\${triplet}-", ""],
                               lock_microarchitecture = true,
@@ -63,7 +64,7 @@ struct FortranToolchain <: AbstractToolchain
             glibc_version = oldest_glibc_version(platform.target)
         end
 
-        deps, gfortran_version = gfortran_jll_source_selection(platform, gfortran_version, glibc_version)
+        deps, gfortran_version = gfortran_jll_source_selection(platform, gfortran_version, glibc_version, binutils_version)
         check_jll_pins(deps)
         resolve_versions!(deps; julia_version=nothing)
 
@@ -137,13 +138,14 @@ function gfortran_versionspec(target::AbstractPlatform, gfortran_version)
 end
 
 """
-    gfortran_jll_source_selection(platform, gfortran_version, glibc_version)
+    gfortran_jll_source_selection(platform, gfortran_version, glibc_version, binutils_version = default_binutils_version)
 
 The JLLs of a `FortranToolchain` and the `GFortran_jll` version they were selected for.
 The libc and binutils JLLs are those of a GCC `CToolchain`, installed under `gfortran/`;
 Of the rest of GCC, `gfortran` only needs `GCC_link_tools_jll`, not `GCC_jll`.
 """
-function gfortran_jll_source_selection(platform::CrossPlatform, gfortran_version, glibc_version)
+function gfortran_jll_source_selection(platform::CrossPlatform, gfortran_version, glibc_version,
+                                      binutils_version = default_binutils_version)
     # The GCC JLLs exist only for the architecture's default macOS deployment target
     # (see `macos_gcc_platform()`)
     gcc_jll_platform = Sys.isapple(platform.target) ? macos_gcc_platform(platform) : platform
@@ -168,7 +170,7 @@ function gfortran_jll_source_selection(platform::CrossPlatform, gfortran_version
     # is selected for its C compiler, so leave that out
     deps = JLLSource[]
     for dep in [jll_source_selection(:gcc, platform, nothing, nothing, glibc_version, false, :auto, :auto);
-                binutils_jll_source_selection(:gcc, platform)]
+                binutils_jll_source_selection(:gcc, platform, binutils_version)]
         dep.package.name ∈ GCC_FAMILY_JLLS && continue
         push!(deps, retarget(dep, replace(dep.target, r"^gcc" => "gfortran")))
     end

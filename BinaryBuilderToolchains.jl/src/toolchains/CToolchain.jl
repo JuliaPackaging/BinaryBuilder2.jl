@@ -89,6 +89,8 @@ struct CToolchain <: AbstractToolchain
                         # those in order of preference, or `nothing` for the newest available.
                         # See `select_gcc_family()`.
                         gcc_version = nothing,
+                        # The version of `Binutils_jll`, e.g. `v"2.41.1"`
+                        binutils_version = default_binutils_version,
                         llvm_version = VersionSpec("17"),
                         glibc_version = :oldest,
                         compiler_runtime = :auto,
@@ -196,6 +198,7 @@ struct CToolchain <: AbstractToolchain
             env_prefixes,
             use_ccache,
             gcc_version,
+            binutils_version,
         )
 
         cache_key = string(
