@@ -106,7 +106,7 @@ function apply_platform(bt::BinutilsToolchain, p::AbstractPlatform)
     return bt
 end
 function PlatformlessWrapper(bt::BinutilsToolchain)
-    return BinutilsToolchain(bt.vendor)
+    return BinutilsToolchain(bt.vendor; binutils_version=bt.binutils_version)
 end
 
 # CMakeToolchain support

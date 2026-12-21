@@ -7,6 +7,8 @@ This toolchain is typically used within `CToolchain`, the only reason it's
 split out like this is so that during bootstrap for macOS and FreeBSD, we
 can deploy Binutils while bootstrapping our compilers.  This is taken care
 of for us by crosstool-ng
+
+`binutils_version` is the version of `Binutils_jll` used for targets that use GNU binutils.
 """
 struct BinutilsToolchain <: AbstractToolchain
     platform::CrossPlatform
@@ -21,6 +23,9 @@ struct BinutilsToolchain <: AbstractToolchain
     # We must store the GCC version (if we have one) so that we can
     # find our LTO plugins.
     gcc_version::Union{Nothing,VersionNumber}
+
+    # The version of `Binutils_jll` in `deps`
+    binutils_version::VersionNumber
     cache_key::String
 
     function BinutilsToolchain(platform::CrossPlatform,
@@ -28,7 +33,8 @@ struct BinutilsToolchain <: AbstractToolchain
                                wrapper_prefixes = ["\${triplet}-", ""],
                                env_prefixes = [""],
                                use_ccache = true,
-                               gcc_version = nothing)
+                               gcc_version = nothing,
+                               binutils_version = default_binutils_version)
         cache_key = string(
             triplet(platform),
             vendor,
@@ -44,11 +50,12 @@ struct BinutilsToolchain <: AbstractToolchain
         return new(
             platform,
             vendor,
-            check_jll_pins(binutils_jll_source_selection(vendor, platform)),
+            check_jll_pins(binutils_jll_source_selection(vendor, platform, binutils_version)),
             wrapper_prefixes,
             env_prefixes,
             use_ccache,
             gcc_version,
+            binutils_version,
             cache_key,
         )
     end
@@ -65,7 +72,10 @@ end
 # The version of `ld64` in the CCTools_jll below (`ld -v`).  Update it with CCTools_jll.
 const cctools_ld64_version = "711"
 
-function binutils_jll_source_selection(vendor, platform)
+# The `Binutils_jll` version that toolchains use unless given a `binutils_version`
+const default_binutils_version = v"2.47.1"
+
+function binutils_jll_source_selection(vendor, platform, binutils_version = default_binutils_version)
     deps = JLLSource[]
     # If this is a crosstool-ng based "gcc bootstrap" toolchain, binutils is already included.
     if os(platform.target) ∈ ("linux", "windows") && vendor ∈ (:gcc_bootstrap,)
@@ -106,7 +116,7 @@ function binutils_jll_source_selection(vendor, platform)
         push!(deps, JLLSource(
             "Binutils_jll",
             platform;
-            version=v"2.41.1",
+            version=binutils_version,
             target=simple_vendor,
         ))
     end
@@ -455,8 +465,6 @@ function toolchain_sources(toolchain::BinutilsToolchain; build_sandbox_prefix::U
         binutils_wrappers(toolchain, out_dir)
     end)
     append!(sources, toolchain.deps)
-
-    # We only ever use the latest binutils, no version selection
     return sources
 end
 

@@ -16,6 +16,7 @@ testsuite = Dict{String,Expr}(
     "PkgUtils" => include_test("PkgUtilsTests.jl"),
     "JLLPins" => include_test("JLLPinsTests.jl"),
     "GCCVersion" => include_test("GCCVersionTests.jl"),
+    "BinutilsVersion" => include_test("BinutilsVersionTests.jl"),
     "WrapperUtils" => include_test("WrapperUtilsTests.jl"),
     "MacOSVersion" => include_test("MacOSVersionTests.jl"),
     "HostToolsToolchain" => include_test("HostToolsToolchainTests.jl"),
