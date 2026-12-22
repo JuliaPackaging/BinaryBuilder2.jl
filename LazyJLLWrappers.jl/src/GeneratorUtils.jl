@@ -288,7 +288,7 @@ function gen_lazy_artifact_path(jb::JLLBlocks, build, product)
 
     # I wish we didn't have to do this, but there's likely a lot of code out there that depends on
     # `Foo_jll.libfoo_path` being a String.
-    push!(jb.init_blocks, :(global $(path_var_name) = string($(lazy_path_var_name))))
+    push!(jb.init_blocks, :(global $(path_var_name) = string($(lazy_path_var_name))::String))
 
     return var_name, path_var_name, lazy_path_var_name
 end
