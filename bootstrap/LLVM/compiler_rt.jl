@@ -17,7 +17,7 @@ build_tarballs(;
         -DCOMPILER_RT_DEFAULT_TARGET_TRIPLE="${target}"
     )
 
-    # The MemorySanitizer runtime, for x86_64-linux-gnu-sanitize+memory targets.  The
+    # The MemorySanitizer runtime, for x86_64-linux-gnu-sanitize+memory_retval targets.  The
     # runtime is not instrumented itself, so it ships in the plain x86_64-linux-gnu build.
     if [[ "${target}" == x86_64-linux-gnu ]]; then
         CMAKE_FLAGS+=(

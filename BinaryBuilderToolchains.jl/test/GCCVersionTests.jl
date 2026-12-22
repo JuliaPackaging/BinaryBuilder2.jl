@@ -35,7 +35,8 @@ end
     linux = Platform("x86_64", "linux")
     riscv64 = Platform("riscv64", "linux")
     @test available_gcc_majors(riscv64) == filter(!=(6), available_gcc_majors())
-    @test available_gcc_majors(Platform("x86_64", "linux"; sanitize="memory")) == [14]
+    @test available_gcc_majors(Platform("x86_64", "linux"; sanitize="memory_retval")) == [14]
+    @test available_gcc_majors(Platform("x86_64", "linux"; sanitize="memory_retval_origins")) == [14]
 
     @test select_gcc_family(nothing, linux) == VersionSpec(string(maximum(available_gcc_majors())))
     @test select_gcc_family(6, linux) == VersionSpec("6")

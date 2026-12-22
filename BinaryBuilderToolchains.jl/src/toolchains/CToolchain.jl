@@ -116,7 +116,10 @@ struct CToolchain <: AbstractToolchain
         valid_linkers = (:auto, :ld, :lld)
         _check_valid(linker, valid_linkers, "linker")
 
-        if sanitize(target_if_crossplatform(platform)) == "memory" && get_vendor(vendor, platform) ∈ (:gcc, :gcc_bootstrap)
+        if sanitize(target_if_crossplatform(platform)) == "memory"
+            throw(ArgumentError("The `sanitize+memory` platform tag is retired, as its JLLs were built for different ABIs; use `memory_retval`, or `memory_retval_origins` to track origins"))
+        end
+        if uses_msan(target_if_crossplatform(platform)) && get_vendor(vendor, platform) ∈ (:gcc, :gcc_bootstrap)
             throw(ArgumentError("GCC does not support MemorySanitizer; use a clang vendor for $(triplet(target_if_crossplatform(platform)))"))
         end
         if get_vendor(vendor, platform) ∈ (:gcc, :gcc_bootstrap)
@@ -244,7 +247,7 @@ end
 cache_key(toolchain::CToolchain) = toolchain.cache_key
 function get_vendor(vendor::Symbol, platform::AbstractPlatform)
     clang_default(p) = os(target_if_crossplatform(p)) ∈ ("macos", "freebsd") ||
-                       sanitize(target_if_crossplatform(p)) == "memory"
+                       uses_msan(target_if_crossplatform(p))
     if vendor == :auto
         if clang_default(platform)
             return :clang
@@ -429,7 +432,7 @@ function jll_source_selection(vendor::Symbol, platform::CrossPlatform,
 
     # The sysroots and runtime libraries below are installed for `platform.target`.  The
     # C++ runtimes handle user data, so a target with a strict tag (see
-    # `BinaryBuilderSources.strict_tags`, e.g. `x86_64-linux-gnu-sanitize+memory`) needs
+    # `BinaryBuilderSources.strict_tags`, e.g. `x86_64-linux-gnu-sanitize+memory_retval`) needs
     # them built for that platform.  The libc, crt objects, support libraries and
     # compiler-rt are `exempt_from_strict_tags`: the sanitizer runtime intercepts libc,
     # crt objects run before it initializes, and it cannot instrument itself.  (The
@@ -506,7 +509,7 @@ function jll_source_selection(vendor::Symbol, platform::CrossPlatform,
     gcc_support_libs = [gcc_support_libraries_jll, gcc_crt_objects_jll]
 
     # The x86_64-linux-gnu build also carries the MemorySanitizer runtime, which
-    # sanitize+memory targets link against.
+    # sanitize+memory_retval and sanitize+memory_retval_origins targets link against.
     # On macOS, LLVMCompilerRT_jll's x86_64 runtimes are built for macOS 10.7, and aarch64
     # macOS starts at darwin 20, so its build serves every deployment target.
     compiler_rt_libs = [
@@ -1269,12 +1272,16 @@ function clang_wrappers(toolchain::CToolchain, dir::String)
             end
         end
 
-        if sanitize(p) == "memory"
+        if uses_msan(p)
             flagmatch(io, [!flag"-x assembler"]) do io
-                # Parameter and return shadows are part of the ABI between instrumented
-                # libraries, so stay compatible with non-eager code (Julia's JIT output
-                # and JLLs built by older clangs).
-                append_flags(io, :PRE, ["-fsanitize=memory", "-fno-sanitize-memory-param-retval"])
+                # How parameters and return values pass their shadow is part of the ABI
+                # between instrumented libraries.  This is the default of clang 16 and
+                # later, which Julia's generated code also follows.
+                msan_flags = ["-fsanitize=memory", "-fsanitize-memory-param-retval"]
+                if sanitize(p) == "memory_retval_origins"
+                    append!(msan_flags, ["-fsanitize-memory-track-origins", "-fno-omit-frame-pointer"])
+                end
+                append_flags(io, :PRE, msan_flags)
             end
             # Sanitized shared libraries leave the `__msan_*` symbols for the loading
             # executable to provide

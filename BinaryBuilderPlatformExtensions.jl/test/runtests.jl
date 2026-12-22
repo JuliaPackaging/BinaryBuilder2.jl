@@ -308,3 +308,10 @@ end
     @test sort(get_all_march_names("x86_64")) == ["avx", "avx2", "avx512", "x86_64"]
     @test sort(get_all_march_names("armv7l")) == ["armv7l", "neonvfpv4"]
 end
+
+@testset "uses_msan" begin
+    @test uses_msan(Platform("x86_64", "linux"; sanitize="memory_retval"))
+    @test uses_msan(Platform("x86_64", "linux"; sanitize="memory_retval_origins"))
+    @test !uses_msan(Platform("x86_64", "linux"; sanitize="address"))
+    @test !uses_msan(Platform("x86_64", "linux"))
+end

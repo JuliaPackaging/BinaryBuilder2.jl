@@ -25,7 +25,7 @@ gfortran_libdir(prefix, target) = joinpath(prefix, "gfortran", gcc_runtime_libdi
         @test gfortran_versionspec(Platform("x86_64", "linux"; libgfortran_version=v"5"), VersionSpec("14")) == VersionSpec("14")
         @test_throws ArgumentError gfortran_versionspec(Platform("x86_64", "linux"; libgfortran_version=v"3"), "14")
         @test_throws ArgumentError gfortran_versionspec(Platform("x86_64", "linux"; libgfortran_version=v"5"), "7")
-        @test_throws ArgumentError FortranToolchain(CrossPlatform(host => Platform("x86_64", "linux"; sanitize="memory")))
+        @test_throws ArgumentError FortranToolchain(CrossPlatform(host => Platform("x86_64", "linux"; sanitize="memory_retval")))
     end
 
     @testset "JLLs and environment" begin

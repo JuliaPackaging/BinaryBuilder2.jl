@@ -6,7 +6,7 @@
     # needs C++ runtimes built for that platform
     @testset "strict tags" begin
         sanitized_target = deepcopy(HostPlatform())
-        sanitized_target["sanitize"] = "memory"
+        sanitized_target["sanitize"] = "memory_retval"
         sanitized_cp = CrossPlatform(BBHostPlatform() => sanitized_target)
         @test_throws ArgumentError CToolchain(sanitized_cp; use_ccache=false, vendor=:gcc)
         @test_throws ArgumentError CToolchain(sanitized_cp; use_ccache=false, vendor=:gcc_bootstrap)
@@ -24,7 +24,15 @@
                 @test_throws r"needs a Julia whose platform matching implements strict tags" prepare(sanitized.deps)
                 continue
             end
-            prepare(sanitized.deps)
+            instrumented = get(config, :cxx_runtime, :auto) != :unsanitized_libstdcxx
+            try
+                prepare(sanitized.deps)
+            catch e
+                # TODO: No instrumented C++ runtimes have been published for this platform yet
+                (instrumented && occursin(r"has no artifact for .*sanitize\+memory_retval", sprint(showerror, e))) || rethrow()
+                @test_skip instrumented
+                continue
+            end
             compiler_rt = only(filter(j -> j.package.name == "LLVMCompilerRT_jll", sanitized.deps))
             @test any(isfile(joinpath(path, "lib", "linux", "libclang_rt.msan-x86_64.a")) for path in compiler_rt.artifact_paths)
 
@@ -41,8 +49,51 @@
                 append!(cxx_libs, joinpath.(root, filter(==(cxx_lib), files)))
             end
             @test !isempty(cxx_libs)
-            instrumented = get(config, :cxx_runtime, :auto) != :unsanitized_libstdcxx
             @test all(occursin("__msan_", read(lib, String)) == instrumented for lib in cxx_libs)
+        end
+    end
+
+    # Its JLLs were built for different ABIs
+    @testset "retired tag" begin
+        target = deepcopy(HostPlatform())
+        target["sanitize"] = "memory"
+        @test_throws r"`sanitize\+memory` platform tag is retired" CToolchain(CrossPlatform(BBHostPlatform() => target); use_ccache=false)
+    end
+
+    # `sanitize+memory_retval` and `sanitize+memory_retval_origins` are separate ABIs.  Both
+    # use clang's default convention for parameters and return values.
+    @testset "msan ABI: $(sanitize)" for sanitize in ("memory_retval", "memory_retval_origins")
+        target = deepcopy(HostPlatform())
+        target["sanitize"] = sanitize
+        cp = CrossPlatform(BBHostPlatform() => target)
+        @test uses_msan(target)
+        @test_throws ArgumentError CToolchain(cp; use_ccache=false, vendor=:gcc)
+
+        # This C++ runtime needs no build for the platform
+        toolchain = CToolchain(cp; use_ccache=false, cxx_runtime=:unsanitized_libstdcxx)
+        @test get_vendor(toolchain) == :clang
+        # The msan runtime is only available for x86_64
+        if !isdefined(Base.BinaryPlatforms, :strict_presence_tags) || arch(target) != "x86_64"
+            continue
+        end
+        mktempdir() do dir
+            write(joinpath(dir, "add.c"), "int add(int *x, int y) { return *x + y; }\n")
+            with_toolchains([toolchain, htt_toolchain]) do _, env
+                cd(dir) do
+                    env = copy(env)
+                    env["BB_WRAPPERS_VERBOSE"] = "true"
+                    p, output = capture_output(setenv(`bash -c "\${CC} -O1 -fPIC -c -o add.o add.c"`, env))
+                    @test success(p)
+                    @test occursin("-fsanitize=memory", output)
+                    @test occursin("-fsanitize-memory-track-origins", output) == (sanitize == "memory_retval_origins")
+                end
+            end
+            object = read(joinpath(dir, "add.o"), String)
+            # Initialized values are checked, not passed along with their shadow
+            @test !occursin("__msan_param_tls", object)
+            @test !occursin("__msan_retval_tls", object)
+            @test occursin("__msan_warning_with_origin_noreturn", object) == (sanitize == "memory_retval_origins")
+            @test occursin("__msan_warning_noreturn", object) == (sanitize == "memory_retval")
         end
     end
 end
