@@ -79,3 +79,41 @@ messages(pass_results) = [something(r.message, "") for r in get(pass_results, "j
     res = audit_package("0.7", ["x86_64-linux-gnu" => gcc14])
     @test statuses(res) == [:warn]
 end
+
+function gfortran_requirements(gfortran, source)
+    reqs = RuntimeRequirements()
+    reqs.gfortran = RuntimeRequirement{VersionNumber}(gfortran, "lib/libfortran.so", source)
+    return reqs
+end
+
+gfortran_results(pass_results) = get(pass_results, "julia_libgfortran", PassResult[])
+
+@testset "audit_package libgfortran" begin
+    check(compat, gfortran, source) = gfortran_results(audit_package(compat, ["x86_64-linux-gnu" => gfortran_requirements(gfortran, source)]))
+    status(compat, gfortran, source) = only(check(compat, gfortran, source)).status
+
+    # Nothing needed from libgfortran: no results
+    @test isempty(gfortran_results(audit_package("1.0", ["x86_64-linux-gnu" => RuntimeRequirements()])))
+    # Every libgfortran.so.5 Julia bundles defines GFortran 8's symbol versions
+    @test status("1.6", v"8", "GFORTRAN_8") == :success
+    @test status("0.7", v"10.2", "GFORTRAN_10.2") == :success
+
+    # GFORTRAN_15 needs Julia 1.13; the message names the julia_compat that works
+    r = only(check("1.10.1", v"15", "GFORTRAN_15"))
+    @test r.status == :fail
+    @test r.identifier == "[x86_64-linux-gnu] lib/libfortran.so"
+    @test occursin("needs GFORTRAN_15 from libgfortran.so.5, which Julia bundles from v1.13 on", r.message)
+    @test occursin("set julia_compat=\"1.13\"", r.message)
+    @test status("1.13", v"15", "GFORTRAN_15") == :success
+    @test status("1.13", v"15.2", "GFORTRAN_15.2") == :success
+    # Every range's lower bound counts
+    @test status("1.12, 1.13", v"15", "GFORTRAN_15") == :fail
+    # GFORTRAN_13 arrived in 1.10.1
+    @test status("1.10", v"13", "GFORTRAN_13") == :fail
+    @test status("1.10.1", v"13", "GFORTRAN_13") == :success
+
+    # A symbol version that no known Julia's libgfortran defines always fails
+    r = only(check("1.13", v"99", "GFORTRAN_99"))
+    @test r.status == :fail
+    @test occursin("no known Julia release bundles", r.message)
+end

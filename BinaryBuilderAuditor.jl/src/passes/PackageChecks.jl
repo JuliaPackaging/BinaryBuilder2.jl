@@ -89,6 +89,47 @@ function check_julia_libstdcxx!(pass_results::Dict{String,Vector{PassResult}}, j
     return nothing
 end
 
+# For each `GFORTRAN_*` symbol version, the first Julia release from which on every release
+# that bundles `libgfortran.so.5` defines it (from the x86_64-linux-gnu release tarballs).
+# Releases bundling `libgfortran.so.4` (1.0-1.6 and 1.7.3) get the artifacts tagged
+# `libgfortran_version=4` instead.  Every `libgfortran.so.5` (from 1.7.0 on) defines up to
+# `GFORTRAN_10.2`.
+const JULIA_GFORTRAN_VERSIONS = [
+    v"10.2" => v"0",
+    v"12" => v"1.8.4",
+    v"13" => v"1.10.1",
+    v"15.2" => v"1.13.0",
+]
+
+"""
+    check_julia_libgfortran!(pass_results, julia_compat, requirements)
+
+Check that every Julia release that `julia_compat` admits bundles a `libgfortran.so.5`
+defining the `GFORTRAN_*` symbol versions the binaries need from it (see
+`JULIA_GFORTRAN_VERSIONS`), adding to `pass_results` under `"julia_libgfortran"`.
+`requirements` is a collection of `label => RuntimeRequirements`.
+"""
+function check_julia_libgfortran!(pass_results::Dict{String,Vector{PassResult}}, julia_compat::AbstractString, requirements)
+    pass_name = "julia_libgfortran"
+    lowest = minimum(range_lower_bound.(semver_spec(julia_compat).ranges))
+    for (label, reqs) in requirements
+        r = reqs.gfortran
+        r === nothing && continue
+        id = "[$(label)] $(r.file)"
+        idx = findfirst(((v, _),) -> v >= r.value, JULIA_GFORTRAN_VERSIONS)
+        if idx === nothing
+            push_result!(pass_results, pass_name, :fail, id, "needs $(r.source) from libgfortran.so.5, which no known Julia release bundles; build with an older GFortran")
+        elseif lowest < last(JULIA_GFORTRAN_VERSIONS[idx])
+            floor = julia_compat_string(last(JULIA_GFORTRAN_VERSIONS[idx]))
+            push_result!(pass_results, pass_name, :fail, id, "needs $(r.source) from libgfortran.so.5, which Julia bundles from v$(floor) on, " *
+                         "but julia_compat \"$(julia_compat)\" admits older releases; set julia_compat=\"$(floor)\" (or a newer lower bound) in the recipe, or build with an older GFortran")
+        else
+            push_result!(pass_results, pass_name, :success, id, "needs $(r.source) from libgfortran.so.5, bundled with every Julia that julia_compat \"$(julia_compat)\" admits")
+        end
+    end
+    return nothing
+end
+
 """
     audit_package(julia_compat::AbstractString, requirements)
 
@@ -101,9 +142,12 @@ extraction in messages (e.g. its platform triplet).  Returns the pass results; u
 Checks:
 - `julia_libstdcxx`: every Julia release that `julia_compat` admits bundles a libstdc++
   new enough for the binaries (see `check_julia_libstdcxx!()`).
+- `julia_libgfortran`: every Julia release that `julia_compat` admits bundles a
+  libgfortran new enough for the binaries (see `check_julia_libgfortran!()`).
 """
 function audit_package(julia_compat::AbstractString, requirements)
     pass_results = Dict{String,Vector{PassResult}}()
     check_julia_libstdcxx!(pass_results, julia_compat, requirements)
+    check_julia_libgfortran!(pass_results, julia_compat, requirements)
     return pass_results
 end

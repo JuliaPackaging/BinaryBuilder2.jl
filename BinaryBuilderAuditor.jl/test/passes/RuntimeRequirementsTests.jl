@@ -164,6 +164,43 @@ end
         end
     end
 
+    @testset "libgfortran symbol versions" begin
+        target = Platform("x86_64", "linux"; libgfortran_version="5")
+        toolchain = CToolchain(CrossPlatform(BBHostPlatform() => target); use_ccache=false)
+        mktempdir() do prefix
+            mkpath(joinpath(prefix, "bin"))
+            libdir = mktempdir()
+            # A stub `libgfortran.so.5` with a function in each of an old, a new and an
+            # unnumbered symbol version
+            nodes = ("GFORTRAN_8" => "gf8_fn", "GFORTRAN_15" => "gf15_fn", "GFORTRAN_C99_1.0" => "gfc99_fn")
+            with_toolchains([toolchain]) do _, env
+                c_path, map_path = joinpath(libdir, "gf.c"), joinpath(libdir, "gf.map")
+                write(c_path, join(["int $(fn)(void) { return 0; }" for (_, fn) in nodes], "\n"))
+                write(map_path, join(["$(node) { global: $(fn); };" for (node, fn) in nodes], "\n") * "\n")
+                run(setenv(`$(env["CC"]) -shared -fPIC -o $(joinpath(libdir, "libgfortran.so.5")) -Wl,-soname,libgfortran.so.5 -Wl,--version-script=$(map_path) $(c_path)`, env))
+                symlink("libgfortran.so.5", joinpath(libdir, "libgfortran.so"))
+                build_caller(env, joinpath(prefix, "bin", "old_fortran"), ["gf8_fn", "gfc99_fn"], libdir, ["gfortran"])
+                build_caller(env, joinpath(prefix, "bin", "new_fortran"), ["gf8_fn", "gf15_fn"], libdir, ["gfortran"])
+                # `GFORTRAN_*` symbol versions from other libraries are not libgfortran's
+                stub_versioned_lib(env, libdir, "libnotfortran.so.1", "GFORTRAN_99", "notfortran_fn")
+                build_caller(env, joinpath(prefix, "bin", "notfortran"), ["notfortran_fn"], libdir, ["notfortran"])
+            end
+
+            # The largest numbered `GFORTRAN_*` version needed from `libgfortran.so.5` is recorded
+            result = runtime_requirements_audit(prefix, target)
+            reqs = result.runtime_requirements
+            @test reqs.gfortran == RuntimeRequirement{VersionNumber}(v"15", "bin/new_fortran", "GFORTRAN_15")
+            @test [r.value for r in reqs.libgfortran] == [5]
+            @test occursin("gfortran: 15.0 (bin/new_fortran: GFORTRAN_15)", sprint(show, reqs))
+            # It is checked against `julia_compat` by `audit_package()`, not here
+            @test success(result)
+
+            rm(joinpath(prefix, "bin", "new_fortran"))
+            reqs = runtime_requirements_audit(prefix, target).runtime_requirements
+            @test reqs.gfortran == RuntimeRequirement{VersionNumber}(v"8", "bin/old_fortran", "GFORTRAN_8")
+        end
+    end
+
     @testset "macOS" begin
         target = Platform("aarch64", "macos"; os_version="20")
         toolchain = CToolchain(CrossPlatform(BBHostPlatform() => target); use_ccache=false)
@@ -252,11 +289,13 @@ end
     reqs.unknown_libstdcxx = [RuntimeRequirement("GLIBCXX_3.4.99", "bin/c", "libstdc++.so.6")]
     reqs.glibc = RuntimeRequirement(v"2.17", "bin/a", "GLIBC_2.17")
     reqs.libgfortran = [RuntimeRequirement(4, "bin/d", "libgfortran.so.4"), RuntimeRequirement(5, "bin/e", "libgfortran.so.5")]
+    reqs.gfortran = RuntimeRequirement(v"15", "bin/e", "GFORTRAN_15")
     reqs.macos = RuntimeRequirement(v"10.10", "bin/f", "LC_BUILD_VERSION")
     reqs.freebsd = RuntimeRequirement(v"1.7", "bin/g", "FBSD_1.7")
     d = generate_toml_dict(reqs)
     @test d["libstdcxx"] == Dict("value" => "6.0.32", "file" => "bin/a", "source" => "GLIBCXX_3.4.32")
     @test d["libgfortran"][2]["value"] == 5
+    @test d["gfortran"] == Dict("value" => "15.0.0", "file" => "bin/e", "source" => "GFORTRAN_15")
     roundtrip = parse_toml_dict(RuntimeRequirements, d)
     @test roundtrip == reqs
     @test hash(roundtrip) == hash(reqs)

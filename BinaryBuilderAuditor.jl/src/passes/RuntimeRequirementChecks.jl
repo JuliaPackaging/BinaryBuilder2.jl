@@ -43,8 +43,9 @@ is_arch_specific_libstdcxx_symbol(name::AbstractString) =
 Record in `result.runtime_requirements` what the binary objects of the prefix need
 from the runtime they get loaded into (see `RuntimeRequirements`): the libstdc++
 release, glibc and FreeBSD libc symbol versions, linked `libgfortran` major versions
-and the minimum macOS version.  Requirements on `libstdc++.so.6` are recorded even
-if the prefix ships its own copy, since Julia's copy is loaded first.
+and `libgfortran.so.5` symbol versions, and the minimum macOS version.  Requirements
+on `libstdc++.so.6` and `libgfortran.so.5` are recorded even if the prefix ships its
+own copy, since Julia's copy is loaded first.
 """
 function record_runtime_requirements!(result::AuditResult)
     scan, reqs = result.scan, result.runtime_requirements
@@ -86,6 +87,15 @@ function record_runtime_requirements!(result::AuditResult)
                     # `GLIBCXX_3.4.N` / `CXXABI_1.3.N` versions of the library still are.
                 elseif !any(r -> r.value == name, reqs.unknown_libstdcxx)
                     push!(reqs.unknown_libstdcxx, RuntimeRequirement{String}(name, rel_path, lib))
+                end
+            end
+
+            # `GFORTRAN_C99_*` and `GFORTRAN_F2C_*` are not numbered, and every libgfortran
+            # defines them
+            if lib == "libgfortran.so.5"
+                v = symbol_version(name, "GFORTRAN_")
+                if v !== nothing
+                    reqs.gfortran = raise(reqs.gfortran, v, rel_path, name)
                 end
             end
 
