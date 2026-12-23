@@ -464,8 +464,8 @@ function JLLGenerator.JLLBuildInfo(name::String, result::ExtractResult, extra_de
             treehash = SHA1Hash(result.artifact),
             download_sources = [],
         ),
-        # Add our "auxilliary artifacts"
-        auxilliary_artifacts = Dict(
+        # Add our "auxiliary artifacts"
+        auxiliary_artifacts = Dict(
             "build_log" => JLLArtifactBinding(;
                 treehash = result.config.build.log_artifact,
                 download_sources = []

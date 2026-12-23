@@ -731,8 +731,8 @@ function export_artifacts!(u::Universe, jll::JLLInfo, tag_name::String,
                     )
                 )
 
-                # Next, archive each auxilliary artifact as well
-                for (aux_name, art) in build.auxilliary_artifacts
+                # Next, archive each auxiliary artifact as well
+                for (aux_name, art) in build.auxiliary_artifacts
                     update_binding!(art,
                         export_artifact!(
                             artifact_path(u, art.treehash),
