@@ -304,7 +304,7 @@ install_license ${WORKSPACE}/srcdir/gcc-*/COPYING*
 """
 
 function gcc_extract_spec_generator(build::BuildConfig, platform::AbstractPlatform)
-    if sanitize(platform.target) == "memory"
+    if uses_msan(platform.target)
         return libstdcxx_sanitized_extract_specs(build, platform)
     end
     gcc_crt_object_names = ["libgcc.a"]
@@ -425,13 +425,15 @@ function gcc_platforms(version::VersionNumber)
     if version < v"12"
         filter!(p -> !(os(p) == "macos" && arch(p) == "aarch64"), platforms)
     end
-    # A MemorySanitizer libstdc++, built with clang (see `bundled/libstdcxx_sanitized.sh`)
-    push!(platforms, CrossPlatform(Platform("x86_64", "linux") => Platform("x86_64", "linux"; sanitize="memory")))
+    # MemorySanitizer libstdc++s, built with clang (see `bundled/libstdcxx_sanitized.sh`)
+    for sanitize in ("memory_retval", "memory_retval_origins")
+        push!(platforms, CrossPlatform(Platform("x86_64", "linux") => Platform("x86_64", "linux"; sanitize)))
+    end
     return platforms
 end
 
 function gcc_build_spec_generator(host, platform)
-    if sanitize(platform.target) == "memory"
+    if uses_msan(platform.target)
         # The sanitized libstdc++ is built before any sanitized C++ runtime exists, so its
         # configure checks link against the plain libstdc++.
         return default_build_spec_generator(;

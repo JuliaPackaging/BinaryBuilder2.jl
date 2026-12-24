@@ -3,7 +3,8 @@ using BinaryBuilderPlatformExtensions: macos_kernel_version
 using BinaryBuilder2: default_build_spec_generator
 
 platforms = supported_platforms()
-push!(platforms, Platform("x86_64", "linux"; sanitize="memory"))
+push!(platforms, Platform("x86_64", "linux"; sanitize="memory_retval"))
+push!(platforms, Platform("x86_64", "linux"; sanitize="memory_retval_origins"))
 
 host_toolchains = [CToolchain(;vendor=:clang, compiler_runtime=:compiler_rt), CMakeToolchain(), HostToolsToolchain()]
 host_dependencies = [JLLSource("Python_jll")]
@@ -11,7 +12,7 @@ host_dependencies = [JLLSource("Python_jll")]
 # The sanitized libc++ is built before any sanitized C++ runtime exists, so it links
 # against the plain libstdc++ and libgcc.
 function target_toolchains(platform)
-    if sanitize(platform) == "memory"
+    if uses_msan(platform)
         return [CToolchain(;vendor=:clang, compiler_runtime=:libgcc, cxx_runtime=:unsanitized_libstdcxx), CMakeToolchain()]
     end
     return [CToolchain(;vendor=:clang, compiler_runtime=:compiler_rt), CMakeToolchain()]

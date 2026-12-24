@@ -27,7 +27,7 @@ function expand_cxxstring_abis(platform::AbstractPlatform; skip=Sys.isbsd, old_a
         return [platform]
     end
 
-    if sanitize(platform) == "memory"
+    if uses_msan(platform)
         p = deepcopy(platform)
         p["cxxstring_abi"] = "cxx11" # Clang only seems to generate cxx11 abi
         return [p]

@@ -1,6 +1,6 @@
 using OrderedCollections
 
-export get_march_flags, get_all_arch_names, get_all_march_names, march, sanitize
+export get_march_flags, get_all_arch_names, get_all_march_names, march, sanitize, uses_msan
 
 # Recursively test for key presence in nested dicts
 function haskeys(d, keys...)
@@ -107,3 +107,16 @@ const ARCHITECTURE_FLAGS = Dict(
 )
 march(p::AbstractPlatform; default=nothing) = get(tags(p), "march", default)
 sanitize(p::AbstractPlatform; default=nothing) = get(tags(p), "sanitize", default)
+
+"""
+    uses_msan(p::AbstractPlatform)
+
+Whether `p` is built with MemorySanitizer: without origin tracking for
+`sanitize+memory_retval`, or with it for `sanitize+memory_retval_origins`.  These are
+different ABIs: all the libraries in a process must be built for the same one.  Both pass the
+shadow of parameters and return values as clang 16 and later do by default
+(`-fsanitize-memory-param-retval`).
+
+The older `sanitize+memory` is retired, as its JLLs don't agree on that.
+"""
+uses_msan(p::AbstractPlatform) = sanitize(p) in ("memory_retval", "memory_retval_origins")
