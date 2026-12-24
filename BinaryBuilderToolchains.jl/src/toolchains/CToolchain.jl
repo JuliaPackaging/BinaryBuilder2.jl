@@ -69,7 +69,8 @@ struct CToolchain <: AbstractToolchain
     # Extra library directories, e.g. `/workspace/destdir/${target}/lib` in BinaryBuilder.
     # Each one is added as `-L<dir>` and, on ELF targets, as `-Wl,-rpath-link,<dir>`, so
     # that the linker also finds the dependencies of the libraries it finds there.
-    # Our `pkg-config` wrappers search `<dir>/pkgconfig` and `<dir>/../share/pkgconfig`.
+    # Our `pkg-config` wrappers search `<dir>/pkgconfig`, `<dir>/../share/pkgconfig` and
+    # `<dir>/../libdata/pkgconfig`.
     extra_libdirs::Vector{String}
 
     # Cache key that we use to store our generated wrappers
@@ -819,7 +820,8 @@ end
 Generates `pkg-config` wrappers (e.g. `x86_64-linux-gnu-pkg-config`, the name
 autoconf's `PKG_PROG_PKG_CONFIG` looks for first when cross-compiling) that run
 our own `pkgconf` with its search path set to exactly the `pkgconfig` directories
-belonging to `toolchain.extra_libdirs` (`<dir>/pkgconfig` and `<dir>/../share/pkgconfig`).
+belonging to `toolchain.extra_libdirs` (`<dir>/pkgconfig`, `<dir>/../share/pkgconfig` and
+`<dir>/../libdata/pkgconfig`, where Meson installs `.pc` files on FreeBSD).
 `pkgconf` is installed off of `PATH`, so a bare `pkg-config` always means the
 wrapper for the default target.  `PKG_CONFIG_PATH` is left alone, so that build
 scripts can still prepend their own directories.  The system include and library
@@ -833,7 +835,9 @@ function pkg_config_wrappers(toolchain::CToolchain, dir::String)
     libdir = join([
         dir
         for libdir in toolchain.extra_libdirs
-        for dir in (joinpath(libdir, "pkgconfig"), joinpath(dirname(libdir), "share", "pkgconfig"))
+        for dir in (joinpath(libdir, "pkgconfig"),
+                    joinpath(dirname(libdir), "share", "pkgconfig"),
+                    joinpath(dirname(libdir), "libdata", "pkgconfig"))
     ], ":")
     for wrapper_prefix in toolchain.wrapper_prefixes
         name = string(replace(wrapper_prefix, "\${triplet}" => triplet(gcc_platform(toolchain.platform.target))), "pkg-config")

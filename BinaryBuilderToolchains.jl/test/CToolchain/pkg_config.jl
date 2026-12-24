@@ -28,6 +28,8 @@
             write_pc(host_prefix, "hostonly")
             write_pc(target_prefix, "bar")
             write_pc(target_prefix, "foo"; subdir="share/pkgconfig", requires="bar")
+            # Meson installs `.pc` files here on FreeBSD
+            write_pc(target_prefix, "baz"; subdir="libdata/pkgconfig", requires="bar")
 
             target = CrossPlatform(BBHostPlatform() => Platform("aarch64", "linux"))
             host_toolchain = CToolchain(platform; use_ccache=false,
@@ -51,6 +53,7 @@
                     bar_pc = "$(target_prefix)/lib/pkgconfig/../.."
                     @test pkg_config("PKG_CONFIG", "--cflags foo") == "-I$(foo_pc)/include -I$(bar_pc)/include"
                     @test pkg_config("PKG_CONFIG", "--libs foo") == "-L$(foo_pc)/lib -lfoo -L$(bar_pc)/lib -lbar"
+                    @test pkg_config("PKG_CONFIG", "--libs baz") == "-L$(target_prefix)/libdata/pkgconfig/../../lib -lbaz -L$(bar_pc)/lib -lbar"
                     @test pkg_config("HOST_PKG_CONFIG", "--libs hostonly") == "-L$(host_prefix)/lib/pkgconfig/../../lib -lhostonly"
 
                     # Each wrapper only sees its own prefix
