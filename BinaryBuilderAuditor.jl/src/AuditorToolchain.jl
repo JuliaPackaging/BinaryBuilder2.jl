@@ -1,5 +1,5 @@
 using BinaryBuilderPlatformExtensions, BinaryBuilderSources
-using BinaryBuilderToolchains: AbstractToolchain, resolve_versions!, insert_PATH!, macos_sdk_platform, toolchain_jll_triplet
+using BinaryBuilderToolchains: AbstractToolchain, CToolchain, resolve_versions!, insert_PATH!, macos_sdk_platform, toolchain_jll_triplet
 import BinaryBuilderToolchains: toolchain_env, toolchain_sources
 export AuditorToolchain
 
@@ -101,6 +101,30 @@ function deployed_auditor_toolchain(platform::CrossPlatform)
             return prefix
         end
         return (toolchain, prefix)
+    end
+end
+
+const _link_toolchains = Base.OncePerProcess{Dict{String,Tuple{CToolchain,String}}}() do
+    return Dict{String,Tuple{CToolchain,String}}()
+end
+
+"""
+    deployed_link_toolchain(platform::AbstractPlatform)
+
+Return a `(toolchain, prefix)` pair for the `CToolchain` that targets `platform` from this
+machine, deploying it into a temporary prefix if we have not already done so.  Memoized
+like `deployed_auditor_toolchain()`.
+"""
+function deployed_link_toolchain(platform::AbstractPlatform)
+    @lock _auditor_toolchain_lock() begin
+        return get!(_link_toolchains(), triplet(platform)) do
+            toolchain = CToolchain(CrossPlatform(BBHostPlatform() => platform); use_ccache = false)
+            srcs = toolchain_sources(toolchain)
+            prepare(srcs)
+            prefix = mktempdir()
+            deploy(srcs, prefix)
+            return (toolchain, prefix)
+        end
     end
 end
 
