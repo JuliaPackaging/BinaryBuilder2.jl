@@ -42,7 +42,7 @@ function Base.atexit(eh::ExitHooks; exit_process::Bool=true)
     empty!(eh.universes)
     for br in eh.build_results
         try
-            Sandbox.cleanup(br)
+            cleanup(br)
         catch e
             @warn("Unable to cleanup BuildResult", exception=(e, catch_backtrace()))
         end
