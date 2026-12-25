@@ -25,12 +25,13 @@
                 continue
             end
             instrumented = get(config, :cxx_runtime, :auto) != :unsanitized_libstdcxx
+            libcxx = get(config, :cxx_runtime, :auto) == :libcxx
             try
                 prepare(sanitized.deps)
             catch e
-                # TODO: No instrumented C++ runtimes have been published for this platform yet
-                (instrumented && occursin(r"has no artifact for .*sanitize\+memory_retval", sprint(showerror, e))) || rethrow()
-                @test_skip instrumented
+                # TODO: No instrumented libc++ has been published for this platform yet
+                (libcxx && occursin(r"LLVMLib(cxx|unwind)_jll has no artifact for .*sanitize\+memory_retval", sprint(showerror, e))) || rethrow()
+                @test_skip libcxx
                 continue
             end
             compiler_rt = only(filter(j -> j.package.name == "LLVMCompilerRT_jll", sanitized.deps))
@@ -38,7 +39,7 @@
 
             # The C++ runtime is instrumented (it calls into the msan runtime) unless
             # `:unsanitized_libstdcxx` was asked for.
-            cxx_jll, cxx_lib = if get(config, :cxx_runtime, :auto) == :libcxx
+            cxx_jll, cxx_lib = if libcxx
                 "LLVMLibcxx_jll", "libc++.so.1"
             else
                 "LibStdCxx_jll", "libstdc++.so.6"
@@ -69,13 +70,28 @@
         @test uses_msan(target)
         @test_throws ArgumentError CToolchain(cp; use_ccache=false, vendor=:gcc)
 
-        # This C++ runtime needs no build for the platform
-        toolchain = CToolchain(cp; use_ccache=false, cxx_runtime=:unsanitized_libstdcxx)
+        toolchain = CToolchain(cp; use_ccache=false)
         @test get_vendor(toolchain) == :clang
         # The msan runtime is only available for x86_64
         if !isdefined(Base.BinaryPlatforms, :strict_presence_tags) || arch(target) != "x86_64"
             continue
         end
+
+        # The instrumented libstdc++ is built for this ABI: it tracks origins only for
+        # `memory_retval_origins`
+        libstdcxx = only(filter(j -> j.package.name == "LibStdCxx_jll", toolchain.deps))
+        prepare([libstdcxx])
+        libstdcxx_libs = String[]
+        for path in libstdcxx.artifact_paths, (root, _, files) in walkdir(path)
+            append!(libstdcxx_libs, joinpath.(root, filter(==("libstdc++.so.6"), files)))
+        end
+        @test !isempty(libstdcxx_libs)
+        for lib in libstdcxx_libs
+            code = read(lib, String)
+            @test occursin("__msan_", code)
+            @test occursin("__msan_chain_origin", code) == (sanitize == "memory_retval_origins")
+        end
+
         mktempdir() do dir
             write(joinpath(dir, "add.c"), "int add(int *x, int y) { return *x + y; }\n")
             with_toolchains([toolchain, htt_toolchain]) do _, env
