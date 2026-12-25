@@ -211,15 +211,24 @@ end
     path::String
     deps::Vector{JLLLibraryDep}
     system_deps::Vector{String}
+    # Name of the auxiliary artifact holding this library, or `nothing` for the main one
+    component::Union{Nothing,String}
 
     function JLLStaticLibraryProduct(varname, path;
                                      deps = JLLLibraryDep[],
-                                     system_deps = String[])
+                                     system_deps = String[],
+                                     component = nothing)
         return new(Symbol(varname), String(path),
                    empty_convert(JLLLibraryDep, deps),
-                   empty_convert(String, String[string(d) for d in system_deps]))
+                   empty_convert(String, String[string(d) for d in system_deps]),
+                   component === nothing ? nothing : String(component))
     end
 end
+
+# The auxiliary artifact holding a product, or `nothing` for the main one.  LazyJLLWrappers
+# looks for everything but static libraries in the main one.
+component_name(p::AbstractJLLProduct) = nothing
+component_name(p::JLLStaticLibraryProduct) = p.component
 
 function generate_toml_dict(sp::JLLStaticLibraryProduct)
     d = Dict(
@@ -230,6 +239,9 @@ function generate_toml_dict(sp::JLLStaticLibraryProduct)
         "deps" => generate_toml_dict.(sp.deps),
         "system_deps" => sp.system_deps,
     )
+    if sp.component !== nothing
+        d["component"] = sp.component
+    end
     return d
 end
 function parse_toml_dict(::Type{JLLStaticLibraryProduct}, d)
@@ -242,6 +254,7 @@ function parse_toml_dict(::Type{JLLStaticLibraryProduct}, d)
         d["path"];
         deps = [parse_toml_dict(JLLLibraryDep, dep) for dep in get(d, "deps", String[])],
         system_deps = String[string(sd) for sd in get(d, "system_deps", String[])],
+        component = get(d, "component", nothing),
     )
 end
 
@@ -565,7 +578,7 @@ easier for non-BinaryBuilder2 users to make use of this package if needed.
     # The location where the products are to be found: either bound
     # to an artifact, or bundled with Julia (stdlib pseudo-JLLs).
     artifact::Union{JLLArtifactBinding,JuliaBundledPath}
-    auxilliary_artifacts::Dict{String,JLLArtifactBinding}
+    auxiliary_artifacts::Dict{String,JLLArtifactBinding}
 
     # List of products in cut-down JLL format
     products::Vector{<:AbstractJLLProduct}
@@ -589,7 +602,7 @@ easier for non-BinaryBuilder2 users to make use of this package if needed.
     # __init__ snippet definition as a string, or `nothing` if not needed.
     init_def::Union{Nothing,String}
 
-    function JLLBuildInfo(src_version, platform, name, artifact, auxilliary_artifacts,
+    function JLLBuildInfo(src_version, platform, name, artifact, auxiliary_artifacts,
                           products, deps, sources, licenses, lazy, callback_defs, init_def)
         # Libraries should be unique up to their 'linkage'
         seen_linkages = Dict{Tuple{Symbol,String},Bool}()
@@ -608,6 +621,14 @@ easier for non-BinaryBuilder2 users to make use of this package if needed.
         for p in exported, alias in exported_aliases(p)
             if count(op -> alias ∈ exported_names(op), exported) > 1
                 throw(ArgumentError("Alias '$(alias)' of '$(p.varname)' is also the name of another product for platform '$(triplet(platform))'!"))
+            end
+        end
+
+        # A product may only live in an auxiliary artifact that exists
+        for p in products
+            component = component_name(p)
+            if component !== nothing && component ∉ keys(auxiliary_artifacts)
+                throw(ArgumentError("Product '$(p.varname)' is in auxiliary artifact '$(component)', but no such artifact exists for platform '$(triplet(platform))'!"))
             end
         end
 
@@ -663,7 +684,7 @@ easier for non-BinaryBuilder2 users to make use of this package if needed.
             platform,
             string(name),
             artifact,
-            Dict{String,JLLArtifactBinding}(String(name) => art for (name, art) in auxilliary_artifacts),
+            Dict{String,JLLArtifactBinding}(String(name) => art for (name, art) in auxiliary_artifacts),
             empty_convert(AbstractJLLProduct, products),
             empty_convert(JLLPackageDependency, deps),
             empty_convert(JLLSourceRecord, sources),
@@ -678,8 +699,8 @@ end
 function JLLBuildInfo(;src_version, platform, name,
                           artifact = JuliaBundledPath("private_shlibdir"), products, licenses,
                           deps = [], sources = [], lazy = false, callback_defs = Dict(),
-                          init_def = nothing, auxilliary_artifacts = Dict())
-    return JLLBuildInfo(src_version, platform, name, artifact, auxilliary_artifacts,
+                          init_def = nothing, auxiliary_artifacts = Dict())
+    return JLLBuildInfo(src_version, platform, name, artifact, auxiliary_artifacts,
                            products, deps, sources, licenses, lazy, callback_defs, init_def)
 end
 
@@ -692,7 +713,7 @@ function generate_toml_dict(info::JLLBuildInfo)
         "licenses" => generate_toml_dict.(info.licenses),
         "platform" => triplet(info.platform),
         "name" => string(info.name),
-        "auxilliary_artifacts" => Dict(string(name) => generate_toml_dict(art) for (name, art) in info.auxilliary_artifacts),
+        "auxilliary_artifacts" => Dict(string(name) => generate_toml_dict(art) for (name, art) in info.auxiliary_artifacts),
         "lazy" => string(info.lazy),
         "callback_defs" => Dict(string(k) => v for (k, v) in info.callback_defs),
         "products" => generate_toml_dict.(info.products),
@@ -712,7 +733,7 @@ function parse_toml_dict(::Type{JLLBuildInfo}, d::Dict)
         platform = parse(AbstractPlatform, d["platform"]),
         name = d["name"],
         artifact = parse_artifact_dict(d["artifact"]),
-        auxilliary_artifacts = Dict(name => parse_toml_dict(JLLArtifactBinding, art) for (name, art) in d["auxilliary_artifacts"]),
+        auxiliary_artifacts = Dict(name => parse_toml_dict(JLLArtifactBinding, art) for (name, art) in d["auxilliary_artifacts"]),
         lazy = parse(Bool, d["lazy"]),
         callback_defs = Dict{Symbol,String}(Symbol(k) => string(v) for (k,v) in d["callback_defs"]),
         init_def = get(d, "init_def", nothing),
@@ -978,8 +999,8 @@ function generate_jll(out_dir::String, info::JLLInfo; clear::Bool = true, build_
         # Bind the main artifact
         bind_jll_artifact!(artifacts_toml_path, build.name, build.platform, build.artifact; lazy=build.lazy)
 
-        # Also bind any auxilliary artifacts (which are automatically lazy)
-        for (name, binding) in build.auxilliary_artifacts
+        # Also bind any auxiliary artifacts (which are automatically lazy)
+        for (name, binding) in build.auxiliary_artifacts
             bind_jll_artifact!(
                 artifacts_toml_path,
                 string(build.name, "-", name),

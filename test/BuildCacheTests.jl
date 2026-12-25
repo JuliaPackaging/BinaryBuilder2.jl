@@ -34,12 +34,13 @@ using BinaryBuilder2.BinaryBuilderAuditor: RuntimeRequirement, RuntimeRequiremen
         build_log2_hash = make_hashdir("build_log2")
         extract_log1_hash = make_hashdir("extract_log1")
         extract_log2_hash = make_hashdir("extract_log2")
+        static2_hash = make_hashdir("static2")
         build_env1 = Dict("1" => "1")
         build_env2 = Dict("2" => "2")
         extract1_jlp = [JLLLibraryProduct(:libfoo, "lib/libfoo.1.dylib", [], [], flags = [:RTLD_LAZY, :RTLD_DEEPBIND])]
         extract2_jlp = AbstractJLLProduct[
             JLLLibraryProduct(:libfoo, "lib/libfoo.2.dylib", [], [], flags = [:RTLD_LAZY, :RTLD_DEEPBIND]),
-            JLLStaticLibraryProduct(:libfoo_a, "lib/libfoo.a"; system_deps = ["m"]),
+            JLLStaticLibraryProduct(:libfoo_a, "lib/libfoo.a"; system_deps = ["m"], component = "static"),
         ]
         extract1_reqs = RuntimeRequirements()
         extract1_reqs.libstdcxx = RuntimeRequirement(v"6.0.32", "lib/libfoo.1.dylib", "GLIBCXX_3.4.32")
@@ -55,7 +56,8 @@ using BinaryBuilder2.BinaryBuilderAuditor: RuntimeRequirement, RuntimeRequiremen
         build1_dep_versions = Dict("Zlib_jll" => v"1.3.1+2", "Bar_jll" => v"0.4.2")
         put!(bc, build1_hash, extract1_hash, build_log1_hash, build_env1, artifact1_hash, extract_log1_hash, extract1_jlp, extract1_reqs;
              source_records=build1_sources, dependency_versions=build1_dep_versions)
-        put!(bc, build2_hash, extract2_hash, build_log2_hash, build_env2, artifact2_hash, extract_log2_hash, extract2_jlp, extract2_reqs)
+        put!(bc, build2_hash, extract2_hash, build_log2_hash, build_env2, artifact2_hash, extract_log2_hash, extract2_jlp, extract2_reqs;
+             components = Dict("static" => static2_hash))
 
         function probe_buildcache(bc)
             @test haskey(bc, build1_hash, extract1_hash)
@@ -68,6 +70,7 @@ using BinaryBuilder2.BinaryBuilderAuditor: RuntimeRequirement, RuntimeRequiremen
             @test e1.log_artifact == extract_log1_hash
             @test e1.jll_lib_products == extract1_jlp
             @test e1.runtime_requirements == extract1_reqs
+            @test isempty(e1.components)
 
             @test haskey(bc, build2_hash, extract2_hash)
             b2, e2 = get(bc, build2_hash, extract2_hash)
@@ -79,6 +82,7 @@ using BinaryBuilder2.BinaryBuilderAuditor: RuntimeRequirement, RuntimeRequiremen
             @test e2.log_artifact == extract_log2_hash
             @test e2.jll_lib_products == extract2_jlp
             @test e2.runtime_requirements == extract2_reqs
+            @test e2.components == Dict("static" => static2_hash)
         end
         probe_buildcache(bc)
 
@@ -312,6 +316,20 @@ end
         load_extract_entries!(entries_noreqs, cache_dir)
         @test haskey(entries_noreqs, h1)
         @test !haskey(entries_noreqs, h2)
+
+        # Components are loaded from the columns after the log artifact
+        static1 = SHA1Hash(sha1("static1"))
+        write(db, "$(bytes2hex(h1)) $(bytes2hex(art1)) $(bytes2hex(log1)) static=$(bytes2hex(static1))\n")
+        entries_static = Dict{SHA1Hash,BuildCacheExtractEntry}()
+        load_extract_entries!(entries_static, cache_dir)
+        @test entries_static[h1] == BuildCacheExtractEntry(art1, log1, jlp1, reqs1, Dict("static" => static1))
+
+        # A malformed component → entry skipped
+        write(db, "$(bytes2hex(h1)) $(bytes2hex(art1)) $(bytes2hex(log1)) $(bytes2hex(static1))\n")
+        entries_malformed = Dict{SHA1Hash,BuildCacheExtractEntry}()
+        @test_logs (:warn, r"Skipping malformed line") load_extract_entries!(entries_malformed, cache_dir)
+        @test isempty(entries_malformed)
+        write(db, "$(bytes2hex(h1)) $(bytes2hex(art1)) $(bytes2hex(log1))\n$(bytes2hex(h2)) $(bytes2hex(art2)) $(bytes2hex(log2))\n")
 
         # Missing .jlp file → entry skipped
         rm(joinpath(cache_dir, "jll_lib_products", "$(bytes2hex(h2)).jlp"))

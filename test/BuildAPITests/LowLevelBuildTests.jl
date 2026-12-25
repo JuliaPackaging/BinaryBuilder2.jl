@@ -232,6 +232,51 @@ end
         return v.major == 99 && v.minor == 99
     end
     @test length(ninetynine_versions) == 2
+
+    # Test that a declared static archive is split out into its own component
+    static_extract_config = ExtractConfig(
+        build_result,
+        raw"extract ${prefix}/lib/**; extract ${prefix}/include/**",
+        [LibraryProduct("libz", :libz; static = StaticLibraryProduct("libz"))],
+    )
+    static_result = extract!(static_extract_config; disable_cache=true)
+    @test static_result.status == :success
+    @test collect(keys(static_result.components)) == ["static"]
+    universe = meta.universe
+    has_file(dir, path...) = isfile(joinpath(dir, path...))
+    main_dir = BinaryBuilder2.artifact_path(static_result)
+    static_dir = BinaryBuilder2.artifact_path(universe, static_result.components["static"])
+    @test !has_file(main_dir, "lib", "libz.a") && has_file(main_dir, "include", "zlib.h")
+    @test has_file(static_dir, "lib", "libz.a") && !has_file(static_dir, "include", "zlib.h")
+
+    # Test that an archive cannot also be a product of the main artifact
+    conflicting_extract_config = ExtractConfig(
+        build_result,
+        raw"extract ${prefix}/lib/**",
+        [LibraryProduct("libz", :libz; static = StaticLibraryProduct("libz")), FileProduct("lib/libz.a", :libz_a)],
+    )
+    conflicting_result = @test_logs (:error, "Unable to split out components") match_mode=:any extract!(conflicting_extract_config)
+    @test conflicting_result.status == :errored
+    @test occursin("'libz_a'", sprint(showerror, conflicting_result.exception))
+
+    # Test that the build cache and its exported archives preserve the component
+    @test extract!(static_extract_config).components == static_result.components
+    mktempdir() do cache_dir
+        bc = BuildCache(;cache_dir, artifacts_dir=cache_dir)
+        import_archives(bc, archive_dir)
+        @test bc.extract_entries[spec_hash(static_extract_config)].components == static_result.components
+    end
+
+    # Test that dependent builds get both artifacts, whether from the extraction...
+    merged_dir = ExtractResultSource(static_result).source
+    @test has_file(merged_dir, "lib", "libz.a") && has_file(merged_dir, "include", "zlib.h")
+    # ... or through the packaged JLL
+    @test package!(PackageConfig(static_result; version_series = v"88.88.88")).status == :success
+    zlib_jll = apply_platform(JLLSource("Zlib_jll"; version = v"88.88.88"), native_linux)
+    in_universe(universe) do env
+        prepare([zlib_jll]; project_dir = dirname(BinaryBuilder2.environment_path(universe)), depot = universe.depot_path)
+    end
+    @test Set(basename.(zlib_jll.artifact_paths)) == Set(basename.([main_dir, static_dir]))
 end
 
 @testset "packaging a cached build fetches no sources" begin

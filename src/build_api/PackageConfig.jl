@@ -101,8 +101,9 @@ struct PackageConfig
                     elseif duplicate_extraction_handling == :ignore_identical
                         # If ignoring identical, only push if not identical; an extraction
                         # that was skipped has no artifact to compare.
-                        kept_artifact = unique_extractions[extract_result.config.platform].artifact
-                        if kept_artifact !== nothing && extract_result.artifact !== nothing && kept_artifact != extract_result.artifact
+                        kept = unique_extractions[extract_result.config.platform]
+                        if kept.artifact !== nothing && extract_result.artifact !== nothing &&
+                           (kept.artifact != extract_result.artifact || kept.components != extract_result.components)
                             push!(duplicate_extractions, extract_result)
                         end
                     else
@@ -346,26 +347,7 @@ function JLLSourceRecords(result::ExtractResult)
 end
 
 function JLLProducts(result::ExtractResult)
-    products = AbstractJLLProduct[]
-    for product in result.config.products
-        # Skip library products, as those were translated by the auditor
-        if isa(product, LibraryProduct) || isa(product, StaticLibraryProduct)
-            continue
-        end
-
-        push!(products, 
-            # Convert from ExecutableProduct/FileProduct to JLLProduct types
-            AbstractJLLProduct(
-                product,
-                artifact_path(result);
-                # Use the environment block from our BuildResult to locate them
-                env=result.config.build.env,
-                # If we've built some kind of compiler, look for binaries
-                # that match the host platform.
-                platform=host_if_crossplatform(result.config.platform)
-            )
-        )
-    end
+    products = nonlibrary_products(result.config, artifact_path(result))
 
     # Copy over the library products that were translated by the auditor
     append!(products, result.jll_lib_products)
@@ -452,6 +434,21 @@ function JLLGenerator.JLLBuildInfo(name::String, result::ExtractResult, extra_de
     end
     build_config = result.config.build.config
 
+    # Add our "auxiliary artifacts"
+    auxiliary_artifacts = Dict(
+        "build_log" => JLLArtifactBinding(;
+            treehash = result.config.build.log_artifact,
+            download_sources = []
+        ),
+        "extract_log" => JLLArtifactBinding(;
+            treehash = result.log_artifact,
+            download_sources = []
+        ),
+    )
+    for (component, treehash) in result.components
+        auxiliary_artifacts[component] = JLLArtifactBinding(; treehash, download_sources = [])
+    end
+
     return JLLBuildInfo(;
         src_version = build_config.src_version,
         deps = JLLPackageDependencies(result, extra_deps; julia_compat),
@@ -464,17 +461,7 @@ function JLLGenerator.JLLBuildInfo(name::String, result::ExtractResult, extra_de
             treehash = SHA1Hash(result.artifact),
             download_sources = [],
         ),
-        # Add our "auxilliary artifacts"
-        auxilliary_artifacts = Dict(
-            "build_log" => JLLArtifactBinding(;
-                treehash = result.config.build.log_artifact,
-                download_sources = []
-            ),
-            "extract_log" => JLLArtifactBinding(;
-                treehash = result.log_artifact,
-                download_sources = []
-            ),
-        ),
+        auxiliary_artifacts,
         licenses = JLLBuildLicenses(result),
         products = JLLProducts(result),
         init_def,

@@ -1,5 +1,6 @@
 using MultiHashParsing, TOML, StructEquality
 using BinaryBuilderSources: atomic_write
+using JLLGenerator: component_name
 import FileWatching
 export BuildCache
 
@@ -93,7 +94,10 @@ that are per build, not per extraction.
     log_artifact::SHA1Hash
     jll_lib_products::Vector{AbstractJLLProduct}
     runtime_requirements::RuntimeRequirements
+    components::Dict{String,SHA1Hash}
 end
+BuildCacheExtractEntry(artifact, log_artifact, jll_lib_products, runtime_requirements) =
+    BuildCacheExtractEntry(artifact, log_artifact, jll_lib_products, runtime_requirements, Dict{String,SHA1Hash}())
 
 """
     BuildCache
@@ -169,7 +173,8 @@ function Base.put!(bc::BuildCache,
                    artifact_hash::SHA1Hash, extract_log_artifact_hash::SHA1Hash, jll_lib_products::Vector{<:AbstractJLLProduct},
                    runtime_requirements::RuntimeRequirements;
                    source_records::Union{Nothing,Vector{JLLSourceRecord}} = nothing,
-                   dependency_versions::Union{Nothing,Dict{String,VersionNumber}} = nothing)
+                   dependency_versions::Union{Nothing,Dict{String,VersionNumber}} = nothing,
+                   components::Dict{String,SHA1Hash} = Dict{String,SHA1Hash}())
     put!(
         bc,
         build_hash, extract_hash,
@@ -184,6 +189,7 @@ function Base.put!(bc::BuildCache,
             extract_log_artifact_hash,
             jll_lib_products,
             runtime_requirements,
+            components,
         ),
     )
 end
@@ -201,6 +207,7 @@ function Base.put!(bc::BuildCache, extract_result::ExtractResult)
         extract_result.runtime_requirements;
         build_result.source_records,
         build_result.dependency_versions,
+        extract_result.components,
     )
 end
 
@@ -215,7 +222,7 @@ function Base.haskey(bc::BuildCache, build_hash::SHA1Hash, extract_hash::SHA1Has
 
     # Only return true if all of the artifacts recorded here still exist on-disk
     _isdir(hash) = isdir(joinpath(bc.artifacts_dir, bytes2hex(hash)))
-    return all(_isdir.([build_entry.log_artifact, extract_entry.artifact, extract_entry.log_artifact]))
+    return all(_isdir.([build_entry.log_artifact, extract_entry.artifact, extract_entry.log_artifact, values(extract_entry.components)...]))
 end
 
 function Base.get(bc::BuildCache, build_hash::SHA1Hash, extract_hash::SHA1Hash)
@@ -269,6 +276,9 @@ function export_archive(bc::BuildCache, build_hash::SHA1Hash, extract_hash::SHA1
     eh = string(extract_hash)
     if_missing_artifact("$(bh)-$(eh)-artifact.tar.zst", extract_entry.artifact)
     if_missing_artifact("$(bh)-$(eh)-log_artifact.tar.zst", extract_entry.log_artifact)
+    for (component, hash) in extract_entry.components
+        if_missing_artifact("$(bh)-$(eh)-component-$(component).tar.zst", hash)
+    end
     if_missing("$(bh)-$(eh).jlp") do path
         export_jll_lib_products(extract_entry.jll_lib_products, extract_entry.runtime_requirements, path)
     end
@@ -311,11 +321,16 @@ function import_archives(bc::BuildCache, dir::String)
             extract_artifact = import_artifact("$(bh)-$(eh)-artifact.tar.zst")
             extract_log_artifact = import_artifact("$(bh)-$(eh)-log_artifact.tar.zst")
             jll_lib_products, runtime_requirements = import_jll_lib_products(joinpath(dir, "$(bh)-$(eh).jlp"))
+            components = Dict{String,SHA1Hash}(
+                component => import_artifact("$(bh)-$(eh)-component-$(component).tar.zst")
+                for component in unique(component_name.(jll_lib_products)) if component !== nothing
+            )
             extract_entry = BuildCacheExtractEntry(
                 extract_artifact,
                 extract_log_artifact,
                 jll_lib_products,
                 runtime_requirements,
+                components,
             )
         catch ex
             @debug("Unable to import BuildCacheExtractEntry", exception=ex, build_hash=bh, extract_hash=eh)
@@ -368,9 +383,11 @@ function load_extract_entries!(extract_entries::Dict{SHA1Hash,BuildCacheExtractE
     safe_open(joinpath(cache_dir, "extract_entries.db"); read=true) do io
         for line in readlines(io)
             parts = split(line, " ")
-            length(parts) == 3 || continue
-            extract_hash_str, artifact_hash_str, log_artifact_hash_str = parts
-            if !all(is_sha1_hex, parts)
+            length(parts) >= 3 || continue
+            extract_hash_str, artifact_hash_str, log_artifact_hash_str = parts[1:3]
+            # Any further columns are components, as `name=hash`
+            component_strs = split.(parts[4:end], "="; limit=2)
+            if !all(is_sha1_hex, parts[1:3]) || !all(c -> length(c) == 2 && is_sha1_hex(c[2]), component_strs)
                 @warn("Skipping malformed line in build cache database", path=joinpath(cache_dir, "extract_entries.db"), line=first(line, 200))
                 continue
             end
@@ -390,11 +407,13 @@ function load_extract_entries!(extract_entries::Dict{SHA1Hash,BuildCacheExtractE
                 extract_hash = SHA1Hash(extract_hash_str)
                 artifact_hash = SHA1Hash(artifact_hash_str)
                 log_artifact_hash = SHA1Hash(log_artifact_hash_str)
+                components = Dict{String,SHA1Hash}(name => SHA1Hash(hash) for (name, hash) in component_strs)
                 extract_entries[extract_hash] = BuildCacheExtractEntry(
                     artifact_hash,
                     log_artifact_hash,
                     jll_lib_products,
                     runtime_requirements,
+                    components,
                 )
             catch
                 @debug("skip: extract entry malformed", extract_hash=extract_hash_str)
@@ -466,7 +485,8 @@ function save_cache_locked(bc::BuildCache)
     mkpath(joinpath(bc.cache_dir, "jll_lib_products"))
     write_db_file(joinpath(bc.cache_dir, "extract_entries.db")) do io
         for (extract_hash, e) in merged_extract_entries
-            println(io, "$(bytes2hex(extract_hash)) $(bytes2hex(e.artifact)) $(bytes2hex(e.log_artifact))")
+            component_columns = join(" $(name)=$(bytes2hex(hash))" for (name, hash) in sort(collect(e.components); by=first))
+            println(io, "$(bytes2hex(extract_hash)) $(bytes2hex(e.artifact)) $(bytes2hex(e.log_artifact))$(component_columns)")
 
             # JLL library information gets saved to a separate file, to ease serialization
             jlp_path = joinpath(bc.cache_dir, "jll_lib_products", "$(bytes2hex(extract_hash)).jlp")
@@ -520,7 +540,7 @@ function prune!(bc::BuildCache)
         return _isdir(b.log_artifact)
     end
     filter!(bc.extract_entries) do (extract_hash, e)
-        return _isdir(e.artifact) && _isdir(e.log_artifact)
+        return _isdir(e.artifact) && _isdir(e.log_artifact) && all(_isdir, values(e.components))
     end
 
     function should_delete(hashes, ext, filename)
@@ -567,5 +587,6 @@ function BuildResult_cached(config::BuildConfig, entry::BuildCacheBuildEntry)
 end
 
 function ExtractResult_cached(config::ExtractConfig, entry::BuildCacheExtractEntry)
-    return ExtractResult_cached(config, entry.artifact, entry.log_artifact, entry.jll_lib_products, entry.runtime_requirements)
+    return ExtractResult_cached(config, entry.artifact, entry.log_artifact, entry.jll_lib_products, entry.runtime_requirements;
+                                entry.components)
 end

@@ -121,6 +121,11 @@ function extract_spec_hash(build_hash::SHA1Hash, extract_script::String, product
             println(hash_buffer, "  $(product.varname).static = $(archive.paths); deps = $(deps); system_deps = $(archive.system_deps)")
         end
     end
+    # The components that `assign_components!()` will split this extraction into
+    if any(p -> (isa(p, LibraryProduct) && p.static !== nothing) || isa(p, StaticLibraryProduct), products)
+        println(hash_buffer, "[components]")
+        println(hash_buffer, "  static")
+    end
 
     # Only a non-default audit config is hashed, so that default extractions keep their hashes
     disabled = BinaryBuilderAuditor.disabled_passes(audit_config)
@@ -279,6 +284,91 @@ end
     ); end
 end
 
+"""
+    assign_components!(products)
+
+Choose the component that each of `products` is split into, updating them in place.
+Static archives go in `static`; everything else stays in the main artifact.
+"""
+function assign_components!(products::Vector{<:AbstractJLLProduct})
+    for (i, p) in enumerate(products)
+        if isa(p, JLLStaticLibraryProduct)
+            products[i] = JLLStaticLibraryProduct(p.varname, p.path; p.deps, p.system_deps, component = "static")
+        end
+    end
+    return products
+end
+
+artifact_description(p::AbstractJLLProduct) =
+    component_name(p) === nothing ? "the main artifact" : "the '$(component_name(p))' artifact"
+
+"""
+    split_components!(artifact_dir, products)
+
+Move the products that belong to a component, and any symlinks to them, out of
+`artifact_dir` into an artifact per component.  Returns the hash of each, by name.
+Throws, before moving anything, if a component's product is missing or if products that
+belong to different artifacts are the same file.
+"""
+function split_components!(artifact_dir::String, products::Vector{<:AbstractJLLProduct})
+    real_artifact_dir = realpath(artifact_dir)
+    resolve(path) = relpath(realpath(path), real_artifact_dir)
+
+    # Each file must belong to exactly one artifact
+    owners = Dict{String,AbstractJLLProduct}()
+    for p in products
+        path = joinpath(artifact_dir, p.path)
+        if !ispath(path)
+            component_name(p) === nothing && continue
+            throw(ArgumentError("Product '$(p.varname)' belongs to $(artifact_description(p)), but '$(p.path)' does not exist"))
+        end
+        owner = get!(owners, resolve(path), p)
+        if component_name(owner) != component_name(p)
+            throw(ArgumentError("Products '$(owner.varname)' and '$(p.varname)' both resolve to '$(resolve(path))', but belong to $(artifact_description(owner)) and $(artifact_description(p)) respectively; declare only one of them"))
+        end
+    end
+
+    # Resolve every symlink before moving anything
+    files_by_component = Dict{String,Vector{String}}()
+    for (root, _, files) in walkdir(artifact_dir), f in files
+        path = joinpath(root, f)
+        ispath(path) || continue # dangling symlink
+        owner = get(owners, resolve(path), nothing)
+        component = owner === nothing ? nothing : component_name(owner)
+        if component !== nothing
+            push!(get!(Vector{String}, files_by_component, component), relpath(path, artifact_dir))
+        end
+    end
+
+    components = Dict{String,SHA1Hash}()
+    for (component, rel_paths) in files_by_component
+        components[component] = SHA1Hash(Pkg.Artifacts.create_artifact() do component_dir
+            for rel_path in rel_paths
+                mkpath(dirname(joinpath(component_dir, rel_path)))
+                mv(joinpath(artifact_dir, rel_path), joinpath(component_dir, rel_path))
+            end
+        end)
+    end
+    return components
+end
+
+# The products that the auditor doesn't translate (everything but libraries)
+function nonlibrary_products(config::ExtractConfig, artifact_dir::String)
+    return AbstractJLLProduct[
+        # Convert from ExecutableProduct/FileProduct to JLLProduct types
+        AbstractJLLProduct(
+            product,
+            artifact_dir;
+            # Use the environment block from our BuildResult to locate them
+            env=config.build.env,
+            # If we've built some kind of compiler, look for binaries
+            # that match the host platform.
+            platform=host_if_crossplatform(config.platform)
+        )
+        for product in config.products if !isa(product, LibraryProduct) && !isa(product, StaticLibraryProduct)
+    ]
+end
+
 function find_unlocatable_products(config::ExtractConfig, prefix)
     unlocatable_products = []
     function check(product)
@@ -302,6 +392,7 @@ end
                   debug_modes = config.build.config.meta.debug_modes,
                   verbose::Bool = AbstractBuildMeta(config).verbose)
     local artifact_hash, run_status, run_exception, collector
+    components = Dict{String,SHA1Hash}()
     audit_result = nothing
     jll_lib_products = AbstractJLLProduct[]
     build_config = BuildConfig(config)
@@ -399,6 +490,18 @@ end
                         run_exception = exception
                     end
                 end
+
+                # Split out the components only now, as the audit needs to see the whole tree
+                if run_status == :success
+                    try
+                        assign_components!(jll_lib_products)
+                        components = split_components!(artifact_dir, [jll_lib_products; nonlibrary_products(config, artifact_dir)])
+                    catch exception
+                        @error("Unable to split out components", exception=(exception, catch_backtrace()))
+                        run_status = :errored
+                        run_exception = exception
+                    end
+                end
             end
         end
     end
@@ -430,7 +533,8 @@ end
         audit_result,
         jll_lib_products,
         run_status == :success ? audit_result.runtime_requirements : nothing,
-        extract_log,
+        extract_log;
+        components,
     )
     if run_status == :success
         put!(meta.build_cache, result)

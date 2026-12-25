@@ -497,7 +497,53 @@ function project_dep_uuids(pkg::PkgSpec)
 end
 
 function jll_cache_name(jlls::Vector{JLLSource}, registries::Vector{Pkg.Registry.RegistryInstance})
-    return bytes2hex(sha1(string(bytes2hex.(spec_hash.(jlls; registries))...)))
+    # Bump this version when changing what gets recorded for a resolution
+    return bytes2hex(sha1(string("v2", bytes2hex.(spec_hash.(jlls; registries))...)))
+end
+
+"""
+    component_artifact_paths(dep::PkgSpec, meta::Dict, depot::String)
+
+Install the auxiliary artifacts that hold products of `dep` (e.g. its static archives),
+according to its `JLL.toml`, and return their paths.  `meta` is the `Artifacts.toml` entry
+of the main artifact that was installed for `dep`.
+"""
+function component_artifact_paths(dep::PkgSpec, meta::Dict, depot::String)
+    paths = String[]
+    artifacts_toml = find_artifacts_toml(dep, depot)
+    if artifacts_toml === nothing
+        return paths
+    end
+    jll_toml = joinpath(dirname(artifacts_toml), "JLL.toml")
+    if !isfile(jll_toml)
+        return paths
+    end
+
+    # Builds for different platforms can share a main artifact (e.g. if it only has headers)
+    # but not their components, so the platform has to match as well.
+    platform_tags(entry) = filter(((k, v),) -> isa(v, String) && k != "git-tree-sha1", entry)
+    build_name = dep.name[1:end-4]
+    treehash = string("sha1:", meta["git-tree-sha1"])
+    components = unique(
+        product["component"]
+        for build in TOML.parsefile(jll_toml)["builds"]
+        if build["name"] == build_name && get(build["artifact"], "treehash", nothing) == treehash
+        for product in build["products"] if haskey(product, "component")
+    )
+    JLLPrefixes.with_depot_path(depot) do
+        artifacts = Pkg.Artifacts.load_artifacts_toml(artifacts_toml)
+        for component in components
+            key = string(build_name, "-", component)
+            entries = isa(artifacts[key], Dict) ? [artifacts[key]] : artifacts[key]
+            for entry in entries
+                if platform_tags(entry) == platform_tags(meta)
+                    Pkg.Artifacts.ensure_artifact_installed(key, entry, artifacts_toml)
+                    push!(paths, Pkg.Artifacts.artifact_path(Base.SHA1(entry["git-tree-sha1"])))
+                end
+            end
+        end
+    end
+    return paths
 end
 
 """
@@ -694,7 +740,12 @@ function prepare(jlls::Vector{JLLSource};
                     artifact_metas = mktempdir() do slice_project_dir
                         cp(project_dir, slice_project_dir; force=true)
                         with_jll_install_lock(depot) do
-                            collect_artifact_metas(slice_deps; platform, project_dir=slice_project_dir, pkg_depot=depot, verbose)
+                            metas = collect_artifact_metas(slice_deps; platform, project_dir=slice_project_dir, pkg_depot=depot, verbose)
+                            for (dep, dep_meta) in metas
+                                isempty(dep_meta["paths"]) && continue
+                                append!(dep_meta["paths"], component_artifact_paths(dep, dep_meta, depot))
+                            end
+                            metas
                         end
                     end
                     check_missing_strict_artifacts(artifact_metas, platform; depot)
