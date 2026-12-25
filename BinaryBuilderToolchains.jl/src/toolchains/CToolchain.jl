@@ -193,6 +193,11 @@ struct CToolchain <: AbstractToolchain
             end
         end
 
+        gcc_jll = get_jll(deps, "GCC_jll")
+        if gcc_jll !== nothing
+            check_gcc_binutils(gcc_jll.package.version, binutils_version, platform.target)
+        end
+
         wrapper_prefixes = string.(wrapper_prefixes)
         env_prefixes = string.(env_prefixes)
         binutils_toolchain = BinutilsToolchain(

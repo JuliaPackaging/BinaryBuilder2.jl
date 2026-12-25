@@ -40,6 +40,8 @@ the whole prefix, or `nothing` if no binary object has one:
 - `glibc`: the largest `GLIBC_*` symbol version needed from any library, e.g. `v"2.17"`.
 - `libgfortran`: every `libgfortran` major version linked against (via `DT_NEEDED` or
   `LC_LOAD_DYLIB`), one entry per distinct major version, sorted.
+- `gfortran`: the largest `GFORTRAN_*` symbol version needed from `libgfortran.so.5`,
+  e.g. `v"15"` for `GFORTRAN_15`.
 - `macos`: the largest minimum macOS version (from `LC_BUILD_VERSION` or
   `LC_VERSION_MIN_MACOSX`) of any Mach-O file, e.g. `v"10.10"`.
 - `freebsd`: the largest `FBSD_*` symbol version needed from any library, e.g.
@@ -52,13 +54,14 @@ mutable struct RuntimeRequirements
     unknown_libstdcxx::Vector{RuntimeRequirement{String}}
     glibc::Union{Nothing,RuntimeRequirement{VersionNumber}}
     libgfortran::Vector{RuntimeRequirement{Int}}
+    gfortran::Union{Nothing,RuntimeRequirement{VersionNumber}}
     macos::Union{Nothing,RuntimeRequirement{VersionNumber}}
     freebsd::Union{Nothing,RuntimeRequirement{VersionNumber}}
 end
 
 RuntimeRequirements() = RuntimeRequirements(
     nothing, nothing, nothing, RuntimeRequirement{String}[],
-    nothing, RuntimeRequirement{Int}[], nothing, nothing,
+    nothing, RuntimeRequirement{Int}[], nothing, nothing, nothing,
 )
 
 const RUNTIME_REQUIREMENT_FIELDS = fieldnames(RuntimeRequirements)

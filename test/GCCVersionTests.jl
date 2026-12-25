@@ -27,14 +27,15 @@ majors(specs) = [parse(Int, string(s)) for s in specs]
         @test majors(default_gcc_version("1.6"; available=[14, 15])) == [14, 15]
     end
 
-    # With the GCC versions in `GCC_MAJOR_VERSIONS` (6, 7, 9 and 14): GCC 7 ships libstdc++
-    # 6.0.24, old enough for every Julia from 1.0 on; GCC 9 ships 6.0.28, which Julia
-    # 1.6.0 lacks but 1.6.3 has
-    @test available_gcc_majors() == [6, 7, 9, 14]
-    @test majors(default_gcc_version("1.6")) == [7, 6, 9, 14]
-    @test majors(default_gcc_version("1.6.3")) == [9, 7, 6, 14]
-    @test majors(default_gcc_version("1.10")) == [9, 7, 6, 14]
-    @test majors(default_gcc_version("1.12")) == [14, 9, 7, 6]
+    # With the GCC versions in `GCC_MAJOR_VERSIONS` (6, 7, 9, 14 and 15): GCC 7 ships
+    # libstdc++ 6.0.24, old enough for every Julia from 1.0 on; GCC 9 ships 6.0.28, which
+    # Julia 1.6.0 lacks but 1.6.3 has; Julia 1.13 bundles GCC 15's libstdc++.
+    @test available_gcc_majors() == [6, 7, 9, 14, 15]
+    @test majors(default_gcc_version("1.6")) == [7, 6, 9, 14, 15]
+    @test majors(default_gcc_version("1.6.3")) == [9, 7, 6, 14, 15]
+    @test majors(default_gcc_version("1.10")) == [9, 7, 6, 14, 15]
+    @test majors(default_gcc_version("1.12")) == [14, 9, 7, 6, 15]
+    @test majors(default_gcc_version("1.13")) == [15, 14, 9, 7, 6]
 end
 
 @testset "build_tarballs gcc_version" begin
@@ -62,9 +63,11 @@ end
     @test gcc_majors() == Dict("host" => 7, "target" => 7)
     @test gcc_majors(; julia_compat="1.7") == Dict("host" => 9, "target" => 9)
     @test gcc_majors(; julia_compat="1.12") == Dict("host" => 14, "target" => 14)
+    @test gcc_majors(; julia_compat="1.13") == Dict("host" => 15, "target" => 15)
     # `gcc_version` overrides it...
     @test gcc_majors(; gcc_version=14) == Dict("host" => 14, "target" => 14)
     @test gcc_majors(; gcc_version="6", julia_compat="1.12") == Dict("host" => 6, "target" => 6)
+    @test gcc_majors(; gcc_version=15) == Dict("host" => 15, "target" => 15)
     # ... and a `CToolchain`'s own `gcc_version` overrides that
     @test gcc_majors(; gcc_version=14, target_toolchains=[CToolchain(; gcc_version=6)]) ==
           Dict("host" => 14, "target" => 6)

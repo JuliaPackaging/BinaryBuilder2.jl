@@ -35,8 +35,8 @@ end
     linux = Platform("x86_64", "linux")
     riscv64 = Platform("riscv64", "linux")
     @test available_gcc_majors(riscv64) == filter(!=(6), available_gcc_majors())
-    @test available_gcc_majors(Platform("x86_64", "linux"; sanitize="memory_retval")) == [14]
-    @test available_gcc_majors(Platform("x86_64", "linux"; sanitize="memory_retval_origins")) == [14]
+    @test available_gcc_majors(Platform("x86_64", "linux"; sanitize="memory_retval")) == [14, 15]
+    @test available_gcc_majors(Platform("x86_64", "linux"; sanitize="memory_retval_origins")) == [14, 15]
 
     @test select_gcc_family(nothing, linux) == VersionSpec(string(maximum(available_gcc_majors())))
     @test select_gcc_family(6, linux) == VersionSpec("6")
@@ -58,7 +58,7 @@ end
     linux = CrossPlatform(host => Platform("x86_64", "linux"))
 
     # Every GCC family JLL follows `gcc_version`
-    for (gcc_version, major) in ((6, 6), ("7", 7), (9, 9), (v"14", 14), (VersionSpec("14"), 14))
+    for (gcc_version, major) in ((6, 6), ("7", 7), (9, 9), (v"14", 14), (VersionSpec("14"), 14), (15, 15))
         tc = CToolchain(linux; vendor=:gcc, gcc_version)
         versions = family_versions(tc)
         @test sort(collect(keys(versions))) == sort(collect(GCC_FAMILY_JLLS))
@@ -88,6 +88,13 @@ end
 
     @test_throws "GCC 8 is not available" CToolchain(linux; vendor=:gcc, gcc_version=8)
     @test_throws "has no build for riscv64-linux-gnu" CToolchain(CrossPlatform(host => Platform("riscv64", "linux")); vendor=:gcc, gcc_version=6)
+    # GCC 15 for riscv64 needs binutils 2.47
+    riscv64 = CrossPlatform(host => Platform("riscv64", "linux"))
+    @test CToolchain(riscv64; vendor=:gcc, gcc_version=15) isa CToolchain
+    @test_throws "needs `binutils_version` v2.47.1 or later" CToolchain(riscv64; vendor=:gcc, gcc_version=15, binutils_version=v"2.41.1")
+    @test CToolchain(riscv64; vendor=:gcc, gcc_version=14, binutils_version=v"2.41.1") isa CToolchain
+    @test FortranToolchain(riscv64; gfortran_version=15) isa FortranToolchain
+    @test_throws "needs `binutils_version` v2.47.1 or later" FortranToolchain(riscv64; gfortran_version=15, binutils_version=v"2.41.1")
 end
 
 # `GCC_MAJOR_VERSIONS` is maintained by hand; check it against General.

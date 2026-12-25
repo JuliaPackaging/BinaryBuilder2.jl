@@ -29,7 +29,7 @@ gfortran_libdir(prefix, target) = joinpath(prefix, "gfortran", gcc_runtime_libdi
     end
 
     @testset "JLLs and environment" begin
-        for (tag, major) in ((v"3", 6), (v"4", 7), (v"5", 14))
+        for (tag, major) in ((v"3", 6), (v"4", 7), (v"5", 15))
             target = Platform(arch(host), "linux"; libgfortran_version=tag)
             ft = FortranToolchain(CrossPlatform(host => target))
             @test ft.gfortran_version.major == major
@@ -61,7 +61,7 @@ gfortran_libdir(prefix, target) = joinpath(prefix, "gfortran", gcc_runtime_libdi
     # Build and run the test suite natively, with the C compiler of a GCC or Clang
     # `CToolchain` and each GFortran: the C and Fortran compilers' versions need not match,
     # and the C compiler links `-lgfortran` through the symlinks in its library directories.
-    @testset "native testsuite (GFortran $(v), $(vendor))" for v in ("6", "7", "9", "14"), vendor in (:gcc, :clang)
+    @testset "native testsuite (GFortran $(v), $(vendor))" for v in ("6", "7", "9", "14", "15"), vendor in (:gcc, :clang)
         ft = FortranToolchain(native; gfortran_version=v)
         with_toolchains([CToolchain(native; vendor, use_ccache=false), ft, htt_toolchain]) do prefix, env
             # The symlinks resolve to this GFortran's `libgfortran`
