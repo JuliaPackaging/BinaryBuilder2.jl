@@ -2,7 +2,8 @@ using BinaryBuilder2, Test, Random
 import BinaryBuilder2: import_archives, JLLSourceRecord, JLLSourceRecords, JLLPackageDependencies, PackageSpec, get_default_target_spec
 using BinaryBuilderSources: download_cache_path, verify, stdlib_jll_compat
 using TreeArchival: archive, treehash
-using SHA, Downloads, TOML
+using SHA, Downloads, TOML, ObjectFile
+using JLLGenerator: JLLLibraryDep
 
 if !isdefined(@__MODULE__, :TestingUtils)
     include(joinpath(pkgdir(BinaryBuilder2), "test", "TestingUtils.jl"))
@@ -482,4 +483,36 @@ end
     # The cache the build rebuilt went into the build's own `/etc` overlay, not the layer
     layer_cache = joinpath(first(build_result.mounts["/etc"].host_paths), "ld.so.cache")
     @test !occursin("bb2probe", read(layer_cache, String))
+end
+
+@testset "the audit resolves links only to runtime dependencies" begin
+    # Like CompilerSupportLibraries_jll, ship libraries copied out of build-time dependencies:
+    # `libstdc++` links `libgcc_s`, which both this JLL and `GCC_support_libraries_jll` provide.
+    # The build cache is disabled, so that the audit runs.
+    meta = BuildMeta(; verbose=false, disabled_caches=["build"])
+    plan = make_target_spec_plan(;
+        host_toolchains=[CToolchain(;use_ccache=false), HostToolsToolchain()],
+        target_toolchains=[CToolchain(;use_ccache=false)],
+        target_build_time_dependencies=[
+            JLLSource("GCC_support_libraries_jll"; target="gcc"),
+            JLLSource("LibStdCxx_jll"; target="gcc"),
+        ],
+    )
+    build_result = build!(BuildConfig(meta, "RuntimeLibs", v"1.0.0", [], apply_spec_plan(plan, native_linux, native_linux), raw"""
+    mkdir -p ${shlibdir}
+    for f in ${prefix}/gcc/*/lib*/libgcc_s.so.1 ${prefix}/gcc/*/lib*/libstdc++.so*; do
+        [[ ${f} == *.py ]] || cp -av ${f} ${shlibdir}/
+    done
+    install_license /usr/share/licenses/MIT
+    """))
+    @test build_result.status == :success
+
+    products = [LibraryProduct("libgcc_s", :libgcc_s), LibraryProduct("libstdc++", :libstdcxx)]
+    extract_result = extract!(ExtractConfig(build_result, raw"extract ${shlibdir}/**", products))
+    @test extract_result.status == :success
+    jlps = Dict(p.varname => p for p in extract_result.jll_lib_products)
+    @test jlps[:libstdcxx].deps == [JLLLibraryDep(nothing, :libgcc_s)]
+    # Its RPATH points at our own `libgcc_s`, not into the build-time dependency's prefix
+    libstdcxx = joinpath(BinaryBuilder2.artifact_path(extract_result.artifact), jlps[:libstdcxx].path)
+    @test ObjectFile.readmeta(ohs -> ObjectFile.rpaths(ObjectFile.RPath(only(ohs))), libstdcxx) == ["\$ORIGIN"]
 end
