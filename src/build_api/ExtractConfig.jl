@@ -216,17 +216,25 @@ function has_jll_toml(d::JLLSource; depot::String)
     return pkg_dir !== nothing && isfile(joinpath(pkg_dir, "JLL.toml"))
 end
 
+"""
+    load_dep_jllinfos(config::ExtractConfig)
+
+The `JLLInfo`s of the target's runtime `dependencies`, as resolved in its prefix, which the
+generated JLL depends on.  Its `build_time_dependencies` are installed into the same prefix
+but don't ship with the JLL, so the audit doesn't resolve our libraries' links to them.
+"""
 function load_dep_jllinfos(config::ExtractConfig)
     build_config = config.build.config
     meta = AbstractBuildMeta(config)
     jll_infos = JLLInfo[]
     prefix_alias = target_prefix(config.target_spec)
+    runtime_deps = Set((d.package.name, d.target) for d in config.target_spec.dependencies if isa(d, JLLSource))
     for d in build_config.source_trees[prefix_alias]
-        if isa(d, JLLSource) && platforms_match(d.platform, host_if_crossplatform(config.platform))
+        if isa(d, JLLSource) && (d.package.name, d.target) ∈ runtime_deps &&
+           platforms_match(d.platform, host_if_crossplatform(config.platform))
             # A JLL built by BinaryBuilder 1 (most of General, today) has no JLL.toml.
             # The audit cannot map our products' libraries to its libraries, which
-            # only matters if we link against it; for a build-time-only dependency
-            # (headers, say) it does not matter at all.
+            # only matters if we link against it.
             if !has_jll_toml(d; depot=meta.universe.depot_path)
                 @warn("Dependency was not built by BinaryBuilder2 (no JLL.toml); the audit ignores it", dep=d.package.name)
                 continue
