@@ -283,7 +283,7 @@ function import_archives(bc::BuildCache, dir::String)
         function import_artifact(name::String)
             path = joinpath(dir, name)
             if !isfile(path)
-                error("Missing artifact")
+                error("Missing artifact '$(path)'")
             end
             return Pkg.Artifacts.with_artifacts_directory(bc.artifacts_dir) do
                 Pkg.Artifacts.create_artifact() do artifact_dir
@@ -301,7 +301,7 @@ function import_archives(bc::BuildCache, dir::String)
             dependency_versions = import_dependency_versions(joinpath(dir, "$(bh).deps.toml"))
             build_entry = BuildCacheBuildEntry(build_log_artifact, build_env, source_records, dependency_versions)
         catch ex
-            @debug("Unable to import BuildCacheBuildEntry", exception=ex, build_hash=bh)
+            @warn("Unable to import build, it will have to run again", exception=ex, build_hash=bh)
             continue
         end
 
@@ -318,7 +318,7 @@ function import_archives(bc::BuildCache, dir::String)
                 runtime_requirements,
             )
         catch ex
-            @debug("Unable to import BuildCacheExtractEntry", exception=ex, build_hash=bh, extract_hash=eh)
+            @warn("Unable to import extraction, it will have to run again", exception=ex, build_hash=bh, extract_hash=eh)
             continue
         end
 
