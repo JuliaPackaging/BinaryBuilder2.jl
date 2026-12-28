@@ -10,6 +10,8 @@ using Pkg.Types: VersionSpec
     @test gcc_libstdcxx_version(7) == v"6.0.24"
     # The newest release of a series counts: GCC 9.1 ships 6.0.26, but 9.5 ships 6.0.28
     @test gcc_libstdcxx_version(9) == v"6.0.28"
+    @test gcc_libstdcxx_version(11) == v"6.0.29"
+    @test gcc_libstdcxx_version(12) == v"6.0.30"
     @test gcc_libstdcxx_version(13) == v"6.0.32"
     @test gcc_libstdcxx_version(14) == v"6.0.33"
     @test gcc_libstdcxx_version(99) === nothing
@@ -38,6 +40,9 @@ end
     @test available_gcc_majors(Platform("x86_64", "linux"; sanitize="memory_retval")) == [14, 15]
     @test available_gcc_majors(Platform("x86_64", "linux"; sanitize="memory_retval_origins")) == [14, 15]
 
+    # GCC 11 and later support Apple Silicon
+    @test available_gcc_majors(Platform("aarch64", "macos")) == [11, 12, 13, 14, 15]
+
     @test select_gcc_family(nothing, linux) == VersionSpec(string(maximum(available_gcc_majors())))
     @test select_gcc_family(6, linux) == VersionSpec("6")
     @test select_gcc_family(VersionSpec("14.4"), linux) == VersionSpec("14.4")
@@ -58,7 +63,7 @@ end
     linux = CrossPlatform(host => Platform("x86_64", "linux"))
 
     # Every GCC family JLL follows `gcc_version`
-    for (gcc_version, major) in ((6, 6), ("7", 7), (9, 9), (v"14", 14), (VersionSpec("14"), 14), (15, 15))
+    for (gcc_version, major) in ((6, 6), ("7", 7), (9, 9), (11, 11), (12, 12), (13, 13), (v"14", 14), (VersionSpec("14"), 14), (15, 15))
         tc = CToolchain(linux; vendor=:gcc, gcc_version)
         versions = family_versions(tc)
         @test sort(collect(keys(versions))) == sort(collect(GCC_FAMILY_JLLS))
