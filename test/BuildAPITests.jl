@@ -276,6 +276,14 @@ end
     @test failing_build_result.env["env_val"] == "pre"
     @test occursin("Previous command 'false' exited with code 1", build_log(failing_build_result))
 
+    # The error of a failed stage is written to the given `io`, with the exception that
+    # stopped the stage, if there was one
+    @test sprint(showerror, BuildError("Build script failed", failing_build_result)) == "BuildError (build): Build script failed"
+    errored_build_result = BuildResult(bad_build_config, :errored, ErrorException("sandbox broke"), nothing,
+                                       Dict{String,MountInfo}(), nothing, Dict{String,String}())
+    @test sprint(showerror, BuildError("Unknown build error", errored_build_result)) ==
+          "BuildError (build): Unknown build error\nCaused by: sandbox broke"
+
     # Run again with `verbose=true` to exercise the `@error("Build failed", ...)` path
     verbose_logs, verbose_build_result = Test.collect_test_logs(; min_level=Base.CoreLogging.Error) do
         build!(bad_build_config; verbose=true)
