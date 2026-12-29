@@ -22,6 +22,14 @@ using TreeArchival, Test
         @test "952cfce0fb589c02736482fa75f9f9bb492242f8" == treehash_str(dir)
     end
 
+    # A file that can't be read is hashed as if it were empty, with a warning that says why
+    mktempdir() do dir
+        missing_file = joinpath(dir, "missing")
+        logs, _ = Test.collect_test_logs(() -> TreeArchival.blob_hash(missing_file))
+        @test only(logs).level == Base.CoreLogging.Warn
+        @test occursin(missing_file, sprint(showerror, only(logs).kwargs[:exception]))
+    end
+
     # Test for empty directory hashing
     mktempdir() do dir
         @test "4b825dc642cb6eb9a060e54bf8d69288fbee4904" == treehash_str(dir)

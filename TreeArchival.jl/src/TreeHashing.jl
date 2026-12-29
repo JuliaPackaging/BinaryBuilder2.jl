@@ -76,7 +76,7 @@ function blob_hash(::Type{HashType}, path::AbstractString) where HashType
         if isa(e, InterruptException)
             rethrow(e)
         end
-        @warn("Unable to open $(path) for hashing; git-tree-sha1 likely suspect")
+        @warn("Unable to open $(path) for hashing; git-tree-sha1 likely suspect", exception=e)
     end
 
     # Finish it off and return the digest!

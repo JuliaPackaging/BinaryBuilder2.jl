@@ -11,7 +11,12 @@ function Base.showerror(io::IO, be::BuildError)
     stage_name(::ExtractResult) = "extract"
     stage_name(::PackageResult) = "package"
 
-    println("BuildError ($(stage_name(be.result))): $(be.message)")
+    print(io, "BuildError ($(stage_name(be.result))): $(be.message)")
+    # An `:errored` build or extraction holds the exception that stopped it
+    if !isa(be.result, PackageResult) && be.result.exception !== nothing
+        print(io, "\nCaused by: ")
+        showerror(io, be.result.exception)
+    end
 end
 
 

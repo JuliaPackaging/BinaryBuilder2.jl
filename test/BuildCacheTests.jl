@@ -185,6 +185,16 @@ using BinaryBuilder2.BinaryBuilderAuditor: RuntimeRequirement, RuntimeRequiremen
 
         import_archives(bc3, archive_dir)
         probe_buildcache(bc3)
+
+        # An extraction that can't be imported is skipped with a warning that says why
+        missing_artifact = "$(build1_hash)-$(extract1_hash)-artifact.tar.zst"
+        rm(joinpath(archive_dir, missing_artifact))
+        bc4 = BuildCache(; cache_dir=joinpath(cache_dir, "bc4"), artifacts_dir=cache_dir)
+        logs, _ = Test.collect_test_logs(() -> import_archives(bc4, archive_dir))
+        warning = only(filter(l -> l.level == Base.CoreLogging.Warn, logs))
+        @test occursin(missing_artifact, sprint(showerror, warning.kwargs[:exception]))
+        @test !haskey(bc4, build1_hash, extract1_hash)
+        @test haskey(bc4, build2_hash, extract2_hash)
     end
 end
 

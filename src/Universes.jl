@@ -306,9 +306,9 @@ struct Universe
             # user, or an organization we are a part of
             if allow_github_authentication[]
                 with_gh_token(ensure_gh_authenticated, deploy_org)
-                if !gh_can_deploy_to(deploy_org)
-                    @debug("Github Auth Failure", deploy_org, gh_user())
-                    throw(ArgumentError("deploy target '$(deploy_org)' not a user/organization we have access to!"))
+                obstacle = gh_deploy_obstacle(deploy_org)
+                if obstacle !== nothing
+                    throw(ArgumentError("cannot deploy to user/organization '$(deploy_org)':\n$(obstacle)"))
                 end
 
                 # The registry may be pushed directly to `register_url` rather than to a fork
@@ -317,9 +317,9 @@ struct Universe
                 reg_repo = register_url === nothing ? nothing : gh_repo_name(register_url)
                 if reg_repo !== nothing && lowercase(first(split(reg_repo, "/"))) != lowercase(deploy_org)
                     with_gh_token(ensure_gh_authenticated, reg_repo)
-                    if !gh_push_access(reg_repo)
-                        @debug("Github Auth Failure", reg_repo, gh_user())
-                        throw(ArgumentError("registry '$(reg_repo)' not a repository we can push to!"))
+                    obstacle = gh_push_obstacle(reg_repo)
+                    if obstacle !== nothing
+                        throw(ArgumentError("cannot push to registry '$(reg_repo)':\n$(obstacle)"))
                     end
                 end
             end
@@ -801,15 +801,7 @@ function deploy_jll(jll_path::String,
             url="https://github.com/$(deploy_org)/$(jll_name)_jll.jl/releases/$(tag_name)",
         )
     end
-    with_gh_token(deploy_org, "$(jll_name)_jll.jl") do
-        with_gh() do gh
-            create_cmd = `$(gh) release create --repo $(deploy_org)/$(jll_name)_jll.jl $(tag_name) --title $(tag_name) --notes "" --verify-tag $(readdir(binaries_dir; join=true))`
-            if !success(create_cmd)
-                run(`$(gh) release delete --yes --repo $(deploy_org)/$(jll_name)_jll.jl $(tag_name)`)
-                run(create_cmd)
-            end
-        end
-    end
+    gh_create_release("$(deploy_org)/$(jll_name)_jll.jl", tag_name, readdir(binaries_dir; join=true))
 end
 
 # A bare clone of the remote JLL repository at `url`, in the download cache shared by
@@ -1171,7 +1163,10 @@ function register_jll!(u::Universe, jll::JLLInfo; skip_artifact_export::Bool = f
                 base_pr = with_gh_token(reg_repo) do
                     gh_api_jq("/repos/$(reg_repo)/pulls?state=open&head=$(reg_owner):$(pr_base)", ".[0].number")
                 end
-                if base_pr === nothing || isempty(base_pr)
+                if base_pr isa GitHubError
+                    @warn("Not stacking registry pull request: unable to look up the one for its base branch",
+                          pr_url, pr_base, exception=base_pr)
+                elseif isempty(base_pr)
                     @warn("Not stacking registry pull request: no open pull request for its base branch", pr_url, pr_base)
                 else
                     gh_stack_prs(reg_repo, parse(Int, base_pr), parse(Int, basename(pr_url)))
