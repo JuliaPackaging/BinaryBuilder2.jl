@@ -281,7 +281,7 @@ function gen_lazy_artifact_path(jb::JLLBlocks, build, product)
             lazy_artifact_path,
         )
     end
-    push!(jb.top_level_blocks, :($(lazy_path_var_name) = $(lazy_artifact_path)))
+    push!(jb.top_level_blocks, :(const $(lazy_path_var_name) = $(lazy_artifact_path)))
 
     # This value is kept a `String` for backwards-compatibility purposes, it is filled out in `__init__()`.
     push!(jb.top_level_blocks, emit_typed_global(path_var_name, String, ""; isconst=false))
