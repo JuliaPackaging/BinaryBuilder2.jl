@@ -106,6 +106,12 @@ function audit!(prefix::String,
         ensure_codesigned!(result)
     end
 
+    # Check that every dylib carries its own install name (macOS only), once the passes
+    # that modify binaries are done
+    run_pass(result, config, :install_names_match, "install_names_match") do
+        install_names_match(result)
+    end
+
     # Ensure that there are some licenses
     run_pass(result, config, :licenses_present, "licenses_present") do
         licenses_present(result)

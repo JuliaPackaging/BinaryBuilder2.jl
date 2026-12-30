@@ -47,6 +47,42 @@ function ensure_sonames!(result::AuditResult)
 end
 
 """
+    install_names_match(result::AuditResult)
+
+Checks that the install name (`LC_ID_DYLIB`) of every Mach-O dylib names the dylib
+itself: its file name, or a symlink in its directory that resolves to it (a hard
+link under another name does not count).  The binaries linked against a dylib record
+its install name, and dyld loads the file of that name, so a dylib whose install name
+names another file (e.g. one that holds another library's contents) is not what they
+get.  Does nothing on other platforms.
+"""
+function install_names_match(result::AuditResult)
+    scan, pass_results = result.scan, result.pass_results
+    if !Sys.isapple(scan.platform)
+        return
+    end
+    for rel_path in sort(collect(keys(scan.binary_objects)))
+        oh = scan.binary_objects[rel_path]
+        if !islibrary(oh)
+            continue
+        end
+        install_name = get_soname(oh)
+        if install_name === nothing
+            continue
+        end
+        # `@rpath/Foo.framework/Versions/A/Foo` names the framework binary `Foo`
+        if basename(install_name) == basename(rel_path)
+            continue
+        end
+        named = joinpath(dirname(rel_path), basename(install_name))
+        if normpath(relpath_search(scan.symlinks, named)) != rel_path
+            push_result!(pass_results, "install_names_match", :fail, rel_path,
+                         "Install name '$(install_name)' does not name this file")
+        end
+    end
+end
+
+"""
     framework_relpath(rel_path::AbstractString)
 
 If `rel_path` is the binary of a macOS framework bundle (e.g.
