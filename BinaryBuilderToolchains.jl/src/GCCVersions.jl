@@ -16,6 +16,10 @@ const GCC_MAJOR_VERSIONS = [
     # No aarch64-darwin port; no MemorySanitizer libstdc++
     7  => p -> !(Sys.isapple(p) && arch(p) == "aarch64") && !uses_msan(p),
     9  => p -> !(Sys.isapple(p) && arch(p) == "aarch64") && !uses_msan(p),
+    # No MemorySanitizer libstdc++
+    11 => p -> !uses_msan(p),
+    12 => p -> !uses_msan(p),
+    13 => p -> !uses_msan(p),
     14 => p -> true,
     15 => p -> true,
 ]
