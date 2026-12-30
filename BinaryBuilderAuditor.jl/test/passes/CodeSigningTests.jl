@@ -1,7 +1,15 @@
 using Test, BinaryBuilderAuditor, Base.BinaryPlatforms, ObjectFile, BinaryBuilderToolchains, BinaryBuilderProducts, TreeArchival
-using BinaryBuilderAuditor: ensure_sonames!, ensure_codesigned!, relink_absolute_dependencies!, rpaths_consistent!, resolve_dynamic_links!
+using BinaryBuilderAuditor: get_soname, ensure_sonames!, ensure_codesigned!, relink_absolute_dependencies!, rpaths_consistent!, resolve_dynamic_links!
 
 include(joinpath(dirname(@__DIR__), "CodeSignatureUtils.jl"))
+
+# Whether the scan's `lstat()` of every binary object is that of the file on disk now.
+# `hardlinks()` relies on it: a stale one can match the inode that the filesystem gives
+# to the next file that a tool writes.
+scan_is_current(scan) = all(keys(scan.binary_objects)) do p
+    st = lstat(joinpath(scan.prefix, p))
+    (scan.files[p].device, scan.files[p].inode) == (st.device, st.inode)
+end
 
 @testset "ensure_codesigned!" begin
     libplus_c_path = joinpath(dirname(@__DIR__), "source", "libplus.c")
@@ -37,9 +45,14 @@ include(joinpath(dirname(@__DIR__), "CodeSignatureUtils.jl"))
             scan = scan_files(prefix, target, products)
             result = AuditResult(scan)
             ensure_sonames!(result)
+            @test scan_is_current(scan)
             relink_absolute_dependencies!(result)
+            @test scan_is_current(scan)
+            # Rewriting the executable through one name rewrites all of its names
+            @test stat(tool_path).inode == stat(tool_link_path).inode
             resolve_dynamic_links!(result, AuditInfo())
             rpaths_consistent!(result, AuditInfo())
+            @test scan_is_current(scan)
             @test success(result.pass_results)
 
             # The edits leave the linker's signatures behind (or none at all)
@@ -49,6 +62,7 @@ include(joinpath(dirname(@__DIR__), "CodeSignatureUtils.jl"))
 
             ensure_codesigned!(result)
             @test success(result.pass_results)
+            @test scan_is_current(scan)
             for p in (libplus_path, libmult_path, tool_path, tool_link_path)
                 @test codesignature_status(p) == :adhoc
             end
@@ -113,5 +127,49 @@ end
         @test success(result)
         @test treehash(prefix) == pre_treehash
         @test !haskey(result.pass_results, "ensure_codesigned!")
+    end
+end
+
+@testset "audit! keeps every dylib's own contents" begin
+    # Like GCC's runtime libraries: many dylibs with absolute install names, which the
+    # auditor rewrites, some also linking another by its absolute path.  Every tool that
+    # edits them (`install_name_tool`, `ldid`) writes a new file and frees the old inode,
+    # which the filesystem may give to the next file written.  Each dylib must keep its
+    # own contents and stay a file of its own.
+    target = Platform("x86_64", "macos"; os_version=v"14")
+    toolchain = CToolchain(CrossPlatform(BBHostPlatform() => target); use_ccache=false)
+    libplus_c_path = joinpath(dirname(@__DIR__), "source", "libplus.c")
+    libmult_c_path = joinpath(dirname(@__DIR__), "source", "libmult.c")
+    names = ["libasan.6", "libatomic.1", "libgcc_s.1.1", "libgcc_s.1", "libgomp.1",
+             "libitm.1", "libquadmath.0", "libssp.0", "libubsan.1"]
+    mktempdir() do prefix
+        prefix = realpath(prefix)
+        libdir = joinpath(prefix, "x86_64-apple-darwin14", "lib")
+        mkpath(libdir)
+        with_toolchains([toolchain]) do _, env
+            # libtool links each with `-install_name <libdir>/<name>`
+            link(name, srcs) = run(setenv(`$(env["CC"]) -o $(libdir)/$(name).dylib -shared $(srcs) -Wl,-install_name,$(libdir)/$(name).dylib`, env))
+            link("libgcc_s.1.1", `$(libplus_c_path)`)
+            for name in names
+                name == "libgcc_s.1.1" && continue
+                link(name, name in ("libasan.6", "libubsan.1") ? `$(libmult_c_path) $(libdir)/libgcc_s.1.1.dylib` : `$(libplus_c_path)`)
+            end
+        end
+        mkpath(joinpath(prefix, "share", "licenses", "libgcc_s"))
+        touch(joinpath(prefix, "share", "licenses", "libgcc_s", "LICENSE.md"))
+
+        result = audit!(prefix, [LibraryProduct("x86_64-apple-darwin14/lib/libgcc_s", :libgcc_s)], AuditInfo(); platform=target)
+        @test success(result)
+        @test scan_is_current(result.scan)
+        for name in names
+            lib_path = joinpath(libdir, "$(name).dylib")
+            @test readmeta(ohs -> get_soname(only(ohs)), lib_path) == "@rpath/$(name).dylib"
+            @test stat(lib_path).nlink == 1
+            @test codesignature_status(lib_path) == :adhoc
+        end
+        for name in ("libasan.6", "libubsan.1")
+            deps = readmeta(ohs -> [path(dl) for dl in DynamicLinks(only(ohs))], joinpath(libdir, "$(name).dylib"))
+            @test "@rpath/libgcc_s.1.1.dylib" in deps
+        end
     end
 end
