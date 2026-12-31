@@ -313,6 +313,7 @@ function gfortran_wrappers(toolchain::FortranToolchain, dir::String)
         add_macos_flags(io, toolchain)
 
         add_gcc_libdir_flags(io, p, toolchain_prefix)
+        add_build_id_flags(io, p)
 
         if Sys.isapple(p)
             # See `gcc_wrappers()`
