@@ -61,6 +61,19 @@ end
     end
 end
 
+@testset "archive_problem objects without symbols" begin
+    # A Mach-O object with no load commands, and so no symbol table
+    mktempdir() do dir
+        path = joinpath(dir, "libempty.a")
+        open(path, "w") do io
+            data = reinterpret(UInt8, UInt32[0xfeedfacf, 0x01000007, 3, 1, 0, 0, 0, 0])
+            write(io, "!<arch>\n", rpad("empty.o/", 16), rpad("0", 12), rpad("0", 6), rpad("0", 6),
+                      rpad("644", 8), rpad(string(length(data)), 10), "`\n", data)
+        end
+        @test archive_problem(path) === nothing
+    end
+end
+
 @testset "link_job aliases" begin
     # An alias of the dynamic library names its archive too
     shared = JLLLibraryProduct(:libfoo, "lib/libfoo.so", [], []; aliases = [:foo_alias])

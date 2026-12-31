@@ -1,5 +1,7 @@
 using BinaryBuilderToolchains: with_cxx_csls
 using JLLGenerator: exported_names
+using ObjectFile: MachO
+using ObjectFile.MachO: MachOHandle, MachOLoadCmds, MachOSymtabCmd
 export audit_static_libraries
 
 struct LinkJob
@@ -126,6 +128,10 @@ function archive_problem(path::String)
                 continue
             end
             for oh in ohs
+                # An object without symbols may have no symbol table at all (e.g. some of Rust's)
+                if isa(oh, MachOHandle) && isempty(MachO.findall(MachOLoadCmds(oh), [MachOSymtabCmd]))
+                    continue
+                end
                 # GCC marks LTO objects that hold no machine code
                 if any(sym -> symbol_name(sym) in ("__gnu_lto_slim", "___gnu_lto_slim"), Symbols(oh))
                     return "Holds GCC LTO objects without machine code ('$(member.name)'), which only GCC can link; build with `-ffat-lto-objects`"
