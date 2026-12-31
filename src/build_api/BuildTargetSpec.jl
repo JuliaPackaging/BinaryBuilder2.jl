@@ -104,10 +104,11 @@ function alter_toolchain(target_prefix::String, pw::PlatformlessWrapper{CToolcha
     # Alter this object to contain extra flags, prefixes, etc...
     pw = copy(pw)
 
-    # Add the install prefix's include and library directories
+    # Add the install prefix's include and library directories.  Use `-isystem`,
+    # so that the build's own `-I` flags take precedence.
     pw.kwargs[:extra_cflags] = String[
         get(pw.kwargs, :extra_cflags, String[])...,
-        "-I$(target_prefix)/include",
+        "-isystem", "$(target_prefix)/include",
     ]
     pw.kwargs[:extra_libdirs] = String[
         get(pw.kwargs, :extra_libdirs, String[])...,
