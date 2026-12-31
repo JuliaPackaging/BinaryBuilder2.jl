@@ -613,6 +613,12 @@ end
         @debug("Build cache disabled", disable_cache, isempty(extract_arg_hints))
     end
 
+    if meta.require_cached
+        result = BuildResult_uncached(config)
+        meta.builds[config] = result
+        return result
+    end
+
     # Declare these all as `local` so that we can inspect them in the `@infiltrate` below
     local run_status, run_exception, run_backtrace, build_log
 

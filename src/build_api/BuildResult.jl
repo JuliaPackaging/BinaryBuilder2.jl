@@ -13,7 +13,7 @@ mutable struct BuildResult
     # The config that this result was built from
     config::BuildConfig
 
-    # The overall status of the build.  One of [:success, :failed, :errored, :cached, :skipped]
+    # The overall status of the build.  One of [:success, :failed, :errored, :cached, :uncached, :skipped]
     status::Symbol
 
     # If `status` is `:errored`, this should contain the exception that was thrown during execution
@@ -92,6 +92,19 @@ function BuildResult_cached(config::BuildConfig, log_artifact::Union{Base.SHA1,S
         nothing,
         source_records,
         dependency_versions,
+    )
+end
+
+# Used when `require_cached` is set, but the build is not in the build cache
+function BuildResult_uncached(config::BuildConfig)
+    return BuildResult(
+        config,
+        :uncached,
+        nothing,
+        nothing,
+        Dict{String,MountInfo}(),
+        nothing,
+        Dict{String,String}(),
     )
 end
 

@@ -159,6 +159,7 @@ function status_style(status::Symbol)
         :failed => :red,
         :errored => :red,
         :cached => :green,
+        :uncached => :red,
         :skipped => :blue,
     )[status]
 end

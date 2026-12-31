@@ -9,9 +9,9 @@ const BUILD_HELP = (
     Usage: build_tarballs.jl [target1,target2,...] [--help] [--verbose] [--debug=<mode>]
                              [--universe=<name>] [--deploy=<org>] [--register[=<url>]]
                              [--archive-dir=<dir>] [--dry-run=<tags>]
-                             [--disable-caches=<list> [--build-hashes=<list>]
-                             [--package-hashes=<list>] [--registry-hashes=<list>]
-                             [--trace-file=<path>]
+                             [--disable-caches=<list>] [--require-cached]
+                             [--build-hashes=<list>] [--package-hashes=<list>]
+                             [--registry-hashes=<list>] [--trace-file=<path>]
 
     Options:
         targets                   By default `build_tarballs.jl` will build a tarball for every
@@ -86,6 +86,9 @@ const BUILD_HELP = (
                                   This will disable reading from those caches, but results are
                                   still stored into those caches, meaning that future invocations
                                   can still make use of the results of `--disable-cache` runs.
+
+        --require-cached          Fail if a build is not in the build cache, instead of running it.
+                                  Useful for packaging builds that were run elsewhere, e.g. in CI.
 
         --build-hashes=<hash>     A comma-separated list of build hashes to build; causes all
                                   builds not identified by this list of hashes to be skipped.
@@ -236,6 +239,9 @@ function parse_build_tarballs_args(ARGS::Vector{String})
         parsed_kwargs[:disabled_caches] = Set(split(disable_caches, ","))
     end
 
+    # --require-cached; simple boolean
+    parsed_kwargs[:require_cached] = check_flag!(ARGS, "--require-cached")
+
     # Build hash selection
     build_hash_set, build_hashes = extract_flag!(ARGS, "--build-hashes", nothing)
     if build_hash_set
@@ -352,6 +358,9 @@ struct BuildMeta <: AbstractBuildMeta
     # from these caches, but does not disable writing to them.
     disabled_caches::Set{String}
 
+    # If set, fail if a build is not in the build cache, instead of running it.
+    require_cached::Bool
+
     # If set, emit Chrome Trace JSON to this file path.
     trace_file::Union{Nothing,String}
 
@@ -371,6 +380,7 @@ struct BuildMeta <: AbstractBuildMeta
                         debug_modes = Set{String}(),
                         archive_dir::Union{AbstractString,Nothing} = nothing,
                         disabled_caches = Set{String}(),
+                        require_cached::Bool = false,
                         dry_run = Set{String}(),
                         build_hash_list = Set{MultiHash}(),
                         package_hash_list = Set{MultiHash}(),
@@ -442,6 +452,9 @@ struct BuildMeta <: AbstractBuildMeta
             disabled_caches,
             ["build", "jll"],
         )
+        if require_cached && "build" ∈ disabled_caches
+            throw(ArgumentError("Cannot require cached builds with the build cache disabled!"))
+        end
 
         if register !== false && deploy_org === nothing
             throw(ArgumentError("Cannot register with a local deployment!"))
@@ -485,6 +498,7 @@ struct BuildMeta <: AbstractBuildMeta
             something(build_cache, load_cache()),
             archive_dir,
             Set{String}(disabled_caches),
+            require_cached,
             trace_file === nothing ? nothing : String(trace_file),
             Set{String}(dry_run),
             register_url !== nothing,
