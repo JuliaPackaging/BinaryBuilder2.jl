@@ -1,4 +1,5 @@
 using Sandbox, TreeArchival, Pkg, BinaryBuilderProducts, Artifacts, BinaryBuilderAuditor, Pkg, Infiltrator
+using BinaryBuilderSources: resolution_platform
 
 export ExtractConfig, extract!, AuditConfig
 
@@ -222,11 +223,14 @@ end
 The `JLLInfo`s of the target's runtime `dependencies`, as resolved in its prefix, which the
 generated JLL depends on.  Its `build_time_dependencies` are installed into the same prefix
 but don't ship with the JLL, so the audit doesn't resolve our libraries' links to them.
+
+Returns a list of `(jll_info, platform)` tuples, where `platform` is the platform that the
+dependency was resolved for.
 """
 function load_dep_jllinfos(config::ExtractConfig)
     build_config = config.build.config
     meta = AbstractBuildMeta(config)
-    jll_infos = JLLInfo[]
+    jll_infos = Tuple{JLLInfo,AbstractPlatform}[]
     prefix_alias = target_prefix(config.target_spec)
     runtime_deps = Set((d.package.name, d.target) for d in config.target_spec.dependencies if isa(d, JLLSource))
     for d in build_config.source_trees[prefix_alias]
@@ -245,7 +249,7 @@ function load_dep_jllinfos(config::ExtractConfig)
                 @error("Unable to parse JLLInfo TOML dict for dependency", dep=d)
                 rethrow()
             end
-            push!(jll_infos, jll_info)
+            push!(jll_infos, (jll_info, resolution_platform(d)))
         end
     end
     return jll_infos
@@ -266,8 +270,8 @@ end
     get_library_products(jart::JLLBuildInfo) = filter((x)->isa(x, JLLLibraryProduct) || isa(x, JLLStaticLibraryProduct), jart.products)
     get_library_products(jll::JLLInfo, platform::AbstractPlatform) = get_library_products(select_platform(jll, platform))
     deps = Dict{Symbol,AuditDependencyInfo}()
-    for dep in dep_jll_infos
-        deps[Symbol(dep.name, "_jll")] = AuditDependencyInfo(get_library_products(dep, platform))
+    for (dep, dep_platform) in dep_jll_infos
+        deps[Symbol(dep.name, "_jll")] = AuditDependencyInfo(get_library_products(dep, dep_platform))
     end
     # Get libraries for all inter-dependencies
     for (inter_dep_name, inter_dep) in config.inter_deps
