@@ -160,6 +160,54 @@ end
         @test package_result.status == :success
     end
 
+    @testset "require_cached" begin
+        platforms = [native_linux, alien_linux]
+        # Use random content, so that these builds are never already cached
+        script = """
+        mkdir -p \${prefix}/share/licenses/Cached
+        echo "$(randstring(32))" | tee \${prefix}/share/cached.txt \${prefix}/share/licenses/Cached/LICENSE
+        """
+        function build(platforms; require_cached)
+            cached_meta = BuildMeta(; target_list=platforms, require_cached)
+            build_tarballs(;
+                src_name = "Cached",
+                src_version = v"1.0.0",
+                sources = AbstractSource[],
+                script,
+                products = [FileProduct("share/cached.txt", :cached_txt)],
+                meta = cached_meta,
+            )
+            return cached_meta
+        end
+        function uncached_error(platforms)
+            try
+                build(platforms; require_cached=true)
+            catch e
+                isa(e, BuildError) || rethrow()
+                @test e.result.status == :uncached
+                return sprint(showerror, e)
+            end
+            error("The build should have failed")
+        end
+
+        # Both builds are missing.  Try this twice, to ensure that neither one gets built.
+        for _ in 1:2
+            msg = uncached_error(platforms)
+            @test all(occursin(triplet(p), msg) for p in platforms)
+        end
+
+        # After running one build, only the other one is missing
+        build([native_linux]; require_cached=false)
+        msg = uncached_error(platforms)
+        @test !occursin("$(triplet(native_linux)) (sha1:", msg)
+        @test occursin("$(triplet(alien_linux)) (sha1:", msg)
+
+        # Once all builds are cached, packaging works
+        build([alien_linux]; require_cached=false)
+        cached_meta = build(platforms; require_cached=true)
+        @test all(result.status == :cached for result in values(cached_meta.builds))
+        @test get_package_result(cached_meta, "Cached").status == :success
+    end
     @testset "Multi-stage build test (high-level)" begin
         meta = BuildMeta(;universe_name)
         run_build_tarballs(meta, joinpath(@__DIR__, "build_examples", "multi_stage_build.jl"))

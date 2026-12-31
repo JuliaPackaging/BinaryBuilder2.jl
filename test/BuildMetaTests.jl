@@ -9,6 +9,7 @@ BinaryBuilder2.allow_github_authentication[] = false
         # Ensure that we get very simple defaults for no args
         parsed_kwargs = parse_build_tarballs_args(String[])
         @test !parsed_kwargs[:verbose]
+        @test !parsed_kwargs[:require_cached]
         @test parsed_kwargs[:universe_name] === nothing
         @test parsed_kwargs[:deploy_org] === nothing
         @test parsed_kwargs[:register] === false
@@ -46,9 +47,11 @@ BinaryBuilder2.allow_github_authentication[] = false
             "--universe=the_verse",
             "--register=JuliaRegistries/General",
             "--disable-caches=all",
+            "--require-cached",
             "x86_64-apple-darwin14,aarch64-linux-musl,i686-linux-gnu-libgfortran3-cxx11",
         ])
         @test parsed_kwargs[:debug_modes] == Set(["build-start"])
+        @test parsed_kwargs[:require_cached]
         @test parsed_kwargs[:deploy_org] == "JuliaBinaryWrappers"
         @test parsed_kwargs[:universe_name] == "the_verse"
         @test parsed_kwargs[:register] == "JuliaRegistries/General"
@@ -72,6 +75,7 @@ BinaryBuilder2.allow_github_authentication[] = false
         @test !meta.universe.persistent
         @test meta.archive_dir === nothing
         @test isempty(meta.disabled_caches)
+        @test !meta.require_cached
         @test isempty(meta.dry_run)
         @test !meta.register
 
@@ -113,6 +117,7 @@ BinaryBuilder2.allow_github_authentication[] = false
 
         # Next, test some errors
         @test_throws ArgumentError BuildMeta(;debug_modes=["foo"])
+        @test_throws ArgumentError BuildMeta(;disabled_caches=["build"], require_cached=true)
         @test_throws ArgumentError BuildMeta(;register=true)
         @test_throws ArgumentError BuildMeta(;register="JuliaRegistries/General")
         @test_throws ArgumentError BuildMeta(;deploy_org="JuliaBinaryWrappers", register="JuliaRegistries/NotARegistry")

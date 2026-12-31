@@ -215,6 +215,7 @@ const acceptable_statuses = (:success, :skipped, :cached)
     # First, build for all platforms
     extract_results = Dict{String,Vector{ExtractResult}}()
     jll_extraction_map = Dict{String,Vector{String}}()
+    uncached_results = BuildResult[]
     cleanup_tasks = Task[]
     for platform in platforms
         trace_begin(
@@ -255,6 +256,16 @@ const acceptable_statuses = (:success, :skipped, :cached)
             extract_arg_hints = [(es.script, es.products, resolve_audit_config(something(es.audit_config, audit_config), es.platform)) for es in extract_specs],
             kwargs...,
         )
+        if build_result.status == :uncached
+            # Keep going, so that we can report all missing builds at once
+            push!(uncached_results, build_result)
+            trace_end(
+                meta,
+                "bb2.platform_iteration";
+                args=(platform=string(platform), status="uncached"),
+            )
+            continue
+        end
         if build_result.status ∉ acceptable_statuses
             if build_result.status == :failed
                 build_error = make_BuildError("Build script failed", build_result)
@@ -319,6 +330,11 @@ const acceptable_statuses = (:success, :skipped, :cached)
             "bb2.platform_iteration";
             args=(platform=string(platform), status="success"),
         )
+    end
+
+    if build_error === nothing && !isempty(uncached_results)
+        uncached_list = join(["\n - $(target_platform_string(r.config)) ($(spec_hash(r.config)))" for r in uncached_results])
+        build_error = make_BuildError("Not in the build cache, but `require_cached` is set:$(uncached_list)", first(uncached_results))
     end
 
     if build_error === nothing
