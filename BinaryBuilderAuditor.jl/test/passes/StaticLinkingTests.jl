@@ -1,32 +1,44 @@
 using Test, BinaryBuilderAuditor, JLLGenerator, BinaryBuilderToolchains, Base.BinaryPlatforms, Pkg
-using BinaryBuilderAuditor: archive_problem, files_outside, link_args, link_job, LinkJob, PassResult
+using BinaryBuilderAuditor: archive_problem, files_outside, link_args, link_job, linked_files, LinkJob, PassResult
 
 @testset "files_outside" begin
     mktempdir() do root
         mktempdir() do elsewhere
             inside, outside = joinpath(root, "libz.a"), joinpath(elsewhere, "libc.so")
             touch(inside); touch(outside)
-            # Archive members are listed as `(archive)member` or `archive(member)`
-            trace = "$(inside)\n$(inside)(adler32.o)\n($(outside))member.o\n"
-            @test files_outside(trace, [root]) == ["($(outside))member.o"]
-            @test isempty(files_outside(trace, [root, elsewhere]))
-
-            # Paths may hold spaces and parentheses
-            spaced = joinpath(root, "a dir (x)", "lib z.a")
-            mkpath(dirname(spaced)); touch(spaced)
-            @test isempty(files_outside("$(spaced)\n$(spaced)(f.o)\n", [root]))
-            symlink(outside, joinpath(root, "lib plus.a"))
-            @test files_outside("$(joinpath(root, "lib plus.a"))\n", [root]) == [joinpath(root, "lib plus.a")]
-
-            # A line that names no file is not understood, so it counts as outside
-            @test files_outside("/nonexistent/libfoo.so\n", [root]) == ["/nonexistent/libfoo.so"]
+            @test files_outside([inside, outside, outside], [root]) == [outside]
+            @test isempty(files_outside([inside, outside], [root, elsewhere]))
+            @test files_outside(["/nonexistent/libfoo.so"], [root]) == ["/nonexistent/libfoo.so"]
 
             # Paths are resolved first, so neither a symlink nor `..` leads out of a root
             symlink(outside, joinpath(root, "libc.so"))
             dotdot = joinpath(root, "..", basename(elsewhere), "libc.so")
-            @test files_outside("$(joinpath(root, "libc.so"))\n$(dotdot)\n", [root]) ==
+            @test files_outside([joinpath(root, "libc.so"), dotdot], [root]) ==
                   [joinpath(root, "libc.so"), dotdot]
         end
+    end
+end
+
+@testset "linked_files" begin
+    linux, freebsd, macos = Platform("x86_64", "linux"), Platform("x86_64", "freebsd"), Platform("x86_64", "macos")
+    mktempdir() do dir
+        paths = [joinpath(dir, name) for name in ("libz.a", "a b.o", "c\$d.o", "e#f.o")]
+        foreach(touch, paths)
+        dep = joinpath(dir, "out.d")
+        phony(paths) = join("\n$(p):\n" for p in paths)
+
+        # GNU ld
+        write(dep, "out.so: \\\n  ", join(paths, " \\\n  "), "\n", phony(paths))
+        @test linked_files(dep, linux) == paths
+
+        # lld for ELF
+        escaped = [replace(p, " " => "\\ ", "#" => "\\#", "\$" => "\$\$") for p in paths]
+        write(dep, "out.so: \\\n ", join(escaped, " \\\n "), "\n", phony(escaped))
+        @test linked_files(dep, freebsd) == paths
+
+        # macOS: 0x00 is the version, 0x11 a file that was not found, 0x40 the output
+        write(dep, "\0LLD 17.0.6\0", join("\x10$(p)\0" for p in paths), "\x10member.o\0", "\x11/usr/lib/libz.so\0", "@out.dylib\0")
+        @test linked_files(dep, macos) == paths
     end
 end
 

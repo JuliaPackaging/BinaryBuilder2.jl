@@ -147,7 +147,8 @@ end
 
 Compiler driver arguments to link all of `job`'s archive into the dynamic library `out`,
 with nothing but the libraries `job` lists (plus `builtins`, and the MinGW runtime on
-Windows).  GCC's LTO plugin is not used, as other linkers have none.
+Windows).  GCC's LTO plugin is not used, as other linkers have none.  The linker lists the
+files that it reads in `<out>.d`, see `linked_files()`.
 """
 function link_args(job::LinkJob, platform::AbstractPlatform, out::String;
                    builtins::Union{Nothing,String} = nothing)
@@ -173,7 +174,7 @@ function link_args(job::LinkJob, platform::AbstractPlatform, out::String;
     if Sys.isapple(platform)
         # Warnings are fatal, as ld64 skips members built for another architecture with one
         return String["-dynamiclib", "-nodefaultlibs", "-fno-lto", "-o", out, "-Wl,-force_load,$(job.abs_path)", job.inputs...,
-                      libs..., "-Wl,-undefined,error", "-Wl,-fatal_warnings", "-Wl,-t"]
+                      libs..., "-Wl,-undefined,error", "-Wl,-fatal_warnings", "-Wl,-dependency_info,$(out).d"]
     end
     rpath_links = Sys.iswindows(platform) ? String[] : String["-Wl,-rpath-link,$(d)" for d in job.search_dirs]
     # The dynamic libraries linked must not leave symbols undefined either
@@ -185,36 +186,37 @@ function link_args(job::LinkJob, platform::AbstractPlatform, out::String;
     return String["-shared", "-nodefaultlibs", "-fno-lto", "-o", out,
                   "-Wl,--whole-archive", job.abs_path, "-Wl,--no-whole-archive",
                   "-Wl,--start-group", job.inputs..., "-Wl,--end-group",
-                  rpath_links..., libs..., "-Wl,--no-undefined", shlib_undefined..., "-Wl,-t"]
+                  rpath_links..., libs..., "-Wl,--no-undefined", shlib_undefined..., "-Wl,--dependency-file=$(out).d"]
 end
 
-# The file a line of a linker's `-t` listing names: the whole line, or the archive in
-# `archive(member)` (ld64, lld) or `(archive)member` (GNU ld).  `nothing` if none exists.
-function trace_file(line::AbstractString)
-    candidates = [line]
-    m = match(r"^(.+)\([^()]*\)$", line)
-    m === nothing || push!(candidates, m.captures[1])
-    m = match(r"^\((.+)\)[^()]*$", line)
-    m === nothing || push!(candidates, m.captures[1])
-    for path in candidates
-        isfile(path) && return path
+# The files that a linker read, from the dependency file that it wrote
+function linked_files(dep_file::String, platform::AbstractPlatform)
+    contents = read(dep_file, String)
+    if Sys.isapple(platform)
+        # NUL-terminated records, whose first byte is 0x10 for a file that was read.  lld
+        # lists an archive's members too, by name only.
+        return String[r[2:end] for r in split(contents, '\0') if startswith(r, "\x10/")]
     end
-    return nothing
-end
-
-# The lines of a linker's `-t` listing that do not name a file within `roots`, once
-# symlinks and `..` are resolved
-function files_outside(trace::AbstractString, roots::Vector{String})
-    allowed = [realpath(r) for r in roots if ispath(r)]
-    outside = String[]
-    for line in split(trace, '\n')
-        isempty(strip(line)) && continue
-        path = trace_file(line)
-        if path === nothing || !any(root -> path_within(realpath(path), root), allowed)
-            push!(outside, line)
+    # A Makefile rule for the output, with one file on each line after the first
+    files = String[]
+    for line in Iterators.drop(eachsplit(contents, '\n'), 1)
+        path = lstrip(chopsuffix(line, " \\"))
+        # lld escapes special characters, GNU ld does not
+        if !isfile(path)
+            path = replace(path, "\\ " => " ", "\\#" => "#", "\$\$" => "\$")
         end
+        push!(files, path)
+        endswith(line, '\\') || break
     end
-    return unique(outside)
+    return files
+end
+
+# The `files` that are not within `roots`, once symlinks and `..` are resolved
+function files_outside(files::Vector{String}, roots::Vector{String})
+    allowed = [realpath(r) for r in roots if ispath(r)]
+    return filter(unique(files)) do file
+        !isfile(file) || !any(root -> path_within(realpath(file), root), allowed)
+    end
 end
 
 """
@@ -237,15 +239,14 @@ function run_links(platform::AbstractPlatform, jobs::Vector{LinkJob})
         mktempdir() do out_dir
             map(enumerate(jobs)) do (i, job)
                 out = joinpath(out_dir, "trial_$(i).$(platform_dlext(platform))")
-                # Not `capture_output()`: the `-t` listing (stdout) is kept apart from errors
-                trace, errors = IOBuffer(), IOBuffer()
+                errors = IOBuffer()
                 cmd = setenv(`$(cc) $(link_args(job, platform, out; builtins))`, env)
-                proc = run(pipeline(ignorestatus(cmd); stdout = trace, stderr = errors))
+                proc = run(pipeline(ignorestatus(cmd); stdout = devnull, stderr = errors))
                 if !success(proc)
                     return String(take!(errors))
                 end
                 # Nothing from this machine may make the link succeed
-                outside = files_outside(String(take!(trace)), [job.roots..., toolchain_prefix, out_dir])
+                outside = files_outside(linked_files("$(out).d", platform), [job.roots..., toolchain_prefix, out_dir])
                 if !isempty(outside)
                     return "Linked, but read files that are not the toolchain's or the libraries it was given: $(join(outside, ", "))"
                 end
