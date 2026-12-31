@@ -71,6 +71,23 @@ end
     end
 end
 
+@testset "Opening a universe after a canceled build" begin
+    mktempdir() do dir
+        uni = Universe("bb2_canceled"; depot_path=dir)
+        for name in ("HelloWorldC6", "HelloWorldC7")
+            jll = include(joinpath(pkgdir(JLLGenerator), "contrib", "example_jllinfos", "HelloWorldC_jll.jl"))
+            jll = @set jll.name = name
+            jll = @set jll.builds = map(build -> (@set build.name = name), jll.builds)
+            register_jll!(uni, jll; skip_artifact_export=true)
+        end
+
+        # Simulate a canceled `register_jll!()`, which starts by removing the JLL's files
+        rm(joinpath(dir, "dev", "HelloWorldC6_jll"); recursive=true)
+        uni = @test_logs min_level=Base.CoreLogging.Warn Universe("bb2_canceled"; depot_path=dir)
+        @test BinaryBuilder2.registered_jlls(uni) == ["HelloWorldC7_jll"]
+    end
+end
+
 @testset "Registering a JLL for a newer Julia" begin
     function example_jll(name, julia_compat)
         jll = include(joinpath(pkgdir(JLLGenerator), "contrib", "example_jllinfos", "HelloWorldC_jll.jl"))

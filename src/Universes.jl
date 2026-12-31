@@ -572,6 +572,10 @@ function prune!(u::Universe)
                 end
                 return isfile(joinpath(u.depot_path, "dev", dep_name, "JLL.toml"))
             end
+            # Pkg errors if `[sources]` lists a package that is not in `[deps]`
+            if haskey(proj, "sources")
+                filter!(((dep_name, _),) -> haskey(proj["deps"], dep_name), proj["sources"])
+            end
             open(env_path, write=true) do io
                 TOML.print(io, proj)
             end
