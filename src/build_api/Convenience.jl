@@ -434,10 +434,13 @@ function run_build_tarballs(meta::AbstractBuildMeta, build_tarballs_path::Abstra
         cd(dirname(build_tarballs_path)) do
             with_default_meta(meta) do
                 m = Module()
-                Core.eval(m, quote
-                    eval(x) = Core.eval($m, x)
-                    include(f) = Core.include($m, f)
-                end)
+                # From Julia 1.14, `Module()` already defines these
+                if !isdefined(m, :include)
+                    Core.eval(m, quote
+                        eval(x) = Core.eval($m, x)
+                        include(f) = Core.include($m, f)
+                    end)
+                end
 
                 # Use `Base.include()` here instead of `Core.include()` so
                 # that our `Base.source_path()` sniffing works.
