@@ -21,11 +21,32 @@
                     # Only `extra_libdirs` become `-rpath-link` directories, not `-L` flags
                     @test !occursin("-rpath-link,/opt/other/lib", cc)
 
-                    # GCC's own library directory keeps precedence over the extra ones
-                    if elf && vendor == :gcc
-                        gcc_libdir = findfirst("-Wl,-rpath-link,\$(dirname \"\${WRAPPER_DIR}\")/gcc/", cc)
-                        @test gcc_libdir !== nothing
-                        @test first(gcc_libdir) < first(findfirst("-Wl,-rpath-link,/opt/prefix/lib", cc))
+                    # The compiler's own library directory comes before all others
+                    if elf
+                        own = "\$(dirname \"\${WRAPPER_DIR}\")/$(vendor)/"
+                        @test occursin("PRE_FLAGS+=( \"-L$(own)", cc)
+                        @test occursin("\"-Wl,-rpath-link,$(own)", cc)
+                    end
+                end
+            end
+        end
+
+        # Ensure that we don't link runtime libraries from an extra library directory, even if
+        # the build passes it with `-L`
+        for vendor in (:gcc, :clang)
+            mktempdir() do libdir
+                for lib in ("libstdc++.so", "libgcc_s.so")
+                    write(joinpath(libdir, lib), "not a library")
+                end
+                write(joinpath(libdir, "main.cpp"), "#include <iostream>\nint main() { std::cout << 42; }\n")
+                toolchain = CToolchain(CrossPlatform(BBHostPlatform() => Platform(arch(BBHostPlatform()), "linux"));
+                                       vendor, extra_libdirs=[libdir], use_ccache=false)
+                with_toolchains([toolchain, htt_toolchain]) do _, env
+                    for flags in ("", "-L$(libdir)")
+                        cmd = "cd $(libdir) && \${CXX} $(flags) -o main main.cpp"
+                        p, output = capture_output(setenv(`bash -c $(cmd)`, env))
+                        success(p) || println(output)
+                        @test success(p)
                     end
                 end
             end

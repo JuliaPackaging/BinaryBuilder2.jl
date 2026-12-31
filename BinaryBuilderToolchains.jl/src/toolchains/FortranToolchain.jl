@@ -312,12 +312,7 @@ function gfortran_wrappers(toolchain::FortranToolchain, dir::String)
         end
         add_macos_flags(io, toolchain)
 
-        if Sys.islinux(p) || Sys.isfreebsd(p)
-            # Our own runtime libraries take precedence over any in the user's library
-            # directories (e.g. `CompilerSupportLibraries_jll`'s in `${libdir}`)
-            libdir = "$(toolchain_prefix)/$(gcc_runtime_libdir(p))"
-            append_flags(io, :POST, ["-L$(libdir)", "-Wl,-rpath-link,$(libdir)"])
-        end
+        add_gcc_libdir_flags(io, p, toolchain_prefix)
 
         if Sys.isapple(p)
             # See `gcc_wrappers()`

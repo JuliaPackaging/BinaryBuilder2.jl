@@ -27,12 +27,13 @@ function stub_versioned_lib(env, dir, soname, version_node, fn)
 end
 
 # Build `exe_path` from C source `src` that calls each function in `fns`, linking
-# against `libs` from `libdir`.
+# against `libs` from `libdir`.  We link them by path, since the compiler searches its own
+# library directory (e.g. for `libstdc++`) before any `-L` directory.
 function build_caller(env, exe_path, fns, libdir, libs; cflags = String[])
     c_path = string(exe_path, ".c")
     write(c_path, join(["int $(fn)(void);" for fn in fns], "\n") *
           "\nint main(void) { return " * join(["$(fn)()" for fn in fns], " + ") * "; }\n")
-    run(setenv(`$(env["CC"]) $(cflags) -o $(exe_path) $(c_path) -L$(libdir) $(["-l$(l)" for l in libs]) -Wl,--no-as-needed`, env))
+    run(setenv(`$(env["CC"]) $(cflags) -o $(exe_path) $(c_path) $(["$(libdir)/lib$(l).so" for l in libs]) -Wl,--no-as-needed`, env))
     rm(c_path)
 end
 

@@ -993,6 +993,22 @@ function add_user_flags(io, toolchain)
 end
 
 """
+    add_gcc_libdir_flags(io, p, toolchain_prefix)
+
+Add the compiler's own library directory before all others, so that we don't accidentally
+link against e.g. the `libstdc++` from `CompilerSupportLibraries_jll` in `\${libdir}`.
+This only applies to ELF targets.
+"""
+function add_gcc_libdir_flags(io, p, toolchain_prefix)
+    if Sys.islinux(p) || Sys.isfreebsd(p)
+        libdir = "$(toolchain_prefix)/$(gcc_runtime_libdir(p))"
+        link_flagmatch(io) do io
+            append_flags(io, :PRE, ["-L$(libdir)", "-Wl,-rpath-link,$(libdir)"])
+        end
+    end
+end
+
+"""
     add_rpath_link_flags(io, toolchain)
 
 ELF linkers look for the dependencies (`DT_NEEDED` entries) of the shared
@@ -1068,18 +1084,7 @@ function gcc_wrappers(toolchain::CToolchain, dir::String)
         add_user_flags(io, toolchain)
         add_macos_flags(io, toolchain)
 
-        compile_flagmatch(io) do io
-            if Sys.islinux(p) || Sys.isfreebsd(p)
-                # Help GCCBootstrap find its own libraries under
-                # `/opt/${target}/${target}/lib{,64}`.  Note: we need to push them directly in
-                # the wrappers before any additional arguments because we want this path to have
-                # precedence over anything else.  In this way for example we avoid libraries
-                # from `CompilerSupportLibraries_jll` in `${libdir}` are picked up by mistake.
-                @warn("TODO: determine if this flag prepending is actually needed", maxlog=1)
-                libdir = "$(toolchain_prefix)/$(gcc_runtime_libdir(p))"
-                append_flags(io, :POST, ["-L$(libdir)", "-Wl,-rpath-link,$(libdir)"])
-            end
-        end
+        add_gcc_libdir_flags(io, p, toolchain_prefix)
 
         if Sys.isapple(p)
             # The SDK is installed under the triplet of the SDK's JLLs, which may differ
@@ -1242,13 +1247,6 @@ function clang_wrappers(toolchain::CToolchain, dir::String)
                 end
             end
 
-            # On FreeBSD, clang links `-lgcc_s` but searches only `<sysroot>/usr/lib`; point
-            # it at GCC's `libgcc_s` from `GCC_support_libraries_jll`.
-            if Sys.isfreebsd(p)
-                libdir = "$(toolchain_prefix)/$(gcc_runtime_libdir(p))"
-                append_flags(io, :POST, ["-L$(libdir)", "-Wl,-rpath-link,$(libdir)"])
-            end
-
             # Disable timestamps here too, as neither `lld` nor a user-chosen linker
             # goes through our `ld` wrapper.
             if Sys.iswindows(p)
@@ -1304,6 +1302,8 @@ function clang_wrappers(toolchain::CToolchain, dir::String)
             end
         end
 
+        # On FreeBSD, clang also needs this to find GCC's `libgcc_s`
+        add_gcc_libdir_flags(io, p, toolchain_prefix)
         add_microarchitectural_flags(io, toolchain)
         add_cxxabi_flags(io, toolchain)
         add_user_flags(io, toolchain)
