@@ -120,6 +120,23 @@ end
     end
 end
 
+@testset "check_static_links! with FreeBSD's libc" begin
+    target_platform = Platform("x86_64", "freebsd"; os_version=v"14.1")
+    toolchain = CToolchain(CrossPlatform(BBHostPlatform() => target_platform); use_ccache=false)
+    mktempdir() do prefix
+        mkpath(joinpath(prefix, "lib"))
+        c, obj = joinpath(prefix, "say.c"), joinpath(prefix, "say.o")
+        write(c, "int puts(const char *);\nint say(void) { return puts(\"hello\"); }\n")
+        with_toolchains([toolchain]) do _, env
+            run(setenv(`$(env["CC"]) -c -fPIC -o $(obj) $(c)`, env))
+            run(setenv(`$(env["AR"]) rcs $(joinpath(prefix, "lib", "libsay.a")) $(obj)`, env))
+        end
+        say = JLLStaticLibraryProduct(:libsay, "lib/libsay.a"; system_deps = ["c"])
+        results = audit_static_libraries(prefix, AbstractJLLProduct[say], AuditInfo(); platform = target_platform)
+        @test only(results["static_links"]).status == :success
+    end
+end
+
 for target_platform in (Platform("x86_64", "linux"), Platform("aarch64", "macos"; os_version=v"20"))
 @testset "check_static_links! - $(triplet(target_platform))" begin
     toolchain = CToolchain(CrossPlatform(BBHostPlatform() => target_platform); use_ccache=false)

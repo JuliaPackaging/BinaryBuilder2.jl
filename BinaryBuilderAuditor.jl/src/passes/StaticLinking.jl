@@ -178,6 +178,10 @@ function link_args(job::LinkJob, platform::AbstractPlatform, out::String;
     rpath_links = Sys.iswindows(platform) ? String[] : String["-Wl,-rpath-link,$(d)" for d in job.search_dirs]
     # The dynamic libraries linked must not leave symbols undefined either
     shlib_undefined = Sys.iswindows(platform) ? String[] : String["-Wl,--no-allow-shlib-undefined"]
+    # On FreeBSD, executables define these for the libraries (including libc), in `crt1.o`
+    if Sys.isfreebsd(platform)
+        append!(shlib_undefined, ["-Wl,--defsym=environ=0", "-Wl,--defsym=__progname=0"])
+    end
     return String["-shared", "-nodefaultlibs", "-fno-lto", "-o", out,
                   "-Wl,--whole-archive", job.abs_path, "-Wl,--no-whole-archive",
                   "-Wl,--start-group", job.inputs..., "-Wl,--end-group",
