@@ -25,6 +25,7 @@ testsuite = Dict{String,Expr}(
     "CToolchain/native/bootstrap" => include_test("CToolchain/bootstrap.jl"),
     "CToolchain/host_isolation" => include_test("CToolchain/host_isolation.jl"),
     "CToolchain/extra_libdirs" => include_test("CToolchain/extra_libdirs.jl"),
+    "CToolchain/build_id" => include_test("CToolchain/build_id.jl"),
     "CToolchain/pkg_config" => include_test("CToolchain/pkg_config.jl"),
     "CToolchain/strict_tags" => include_test("CToolchain/strict_tags.jl"),
     "CToolchain/ld_wrappers" => include_test("CToolchain/ld_wrappers.jl"),

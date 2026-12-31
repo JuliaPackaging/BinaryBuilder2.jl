@@ -1009,6 +1009,24 @@ function add_gcc_libdir_flags(io, p, toolchain_prefix)
 end
 
 """
+    add_build_id_flags(io, p)
+
+Add a build ID to libraries and executables, which debuggers use to find the matching
+debug info.  Does nothing on macOS, where the linker adds a UUID instead.
+"""
+function add_build_id_flags(io, p)
+    Sys.isapple(p) && return
+    # `lld` doesn't use SHA1 by default, and can't select the algorithm on Windows
+    build_id = Sys.iswindows(p) ? "-Wl,--build-id" : "-Wl,--build-id=sha1"
+    link_flagmatch(io) do io
+        # Skip `-r`, since its output gets linked again
+        flagmatch(io, [!flag"-r"]) do io
+            append_flags(io, :PRE, build_id)
+        end
+    end
+end
+
+"""
     add_rpath_link_flags(io, toolchain)
 
 ELF linkers look for the dependencies (`DT_NEEDED` entries) of the shared
@@ -1085,6 +1103,7 @@ function gcc_wrappers(toolchain::CToolchain, dir::String)
         add_macos_flags(io, toolchain)
 
         add_gcc_libdir_flags(io, p, toolchain_prefix)
+        add_build_id_flags(io, p)
 
         if Sys.isapple(p)
             # The SDK is installed under the triplet of the SDK's JLLs, which may differ
@@ -1304,6 +1323,7 @@ function clang_wrappers(toolchain::CToolchain, dir::String)
 
         # On FreeBSD, clang also needs this to find GCC's `libgcc_s`
         add_gcc_libdir_flags(io, p, toolchain_prefix)
+        add_build_id_flags(io, p)
         add_microarchitectural_flags(io, toolchain)
         add_cxxabi_flags(io, toolchain)
         add_user_flags(io, toolchain)
