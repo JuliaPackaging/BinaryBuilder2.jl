@@ -303,6 +303,22 @@ for target_platform in (Platform("x86_64", "linux"), Platform("aarch64", "macos"
         end
     end
 
+    # Clang's builtins are linked on macOS too (here `__isPlatformVersionAtLeast`)
+    if Sys.isapple(target_platform)
+        mktempdir() do prefix
+            libdir = joinpath(prefix, "lib")
+            mkpath(libdir)
+            write(joinpath(prefix, "newer.c"), "int newer(void) { if (__builtin_available(macOS 99, *)) return 1; return 0; }\n")
+            with_toolchains([toolchain]) do _, env
+                obj = joinpath(libdir, "newer.o")
+                run(setenv(`$(env["CC"]) -c -fPIC -o $(obj) $(joinpath(prefix, "newer.c"))`, env))
+                run(setenv(`$(env["AR"]) rcs $(joinpath(libdir, "libnewer.a")) $(obj)`, env))
+                rm(obj)
+            end
+            @test outcome(audit(prefix, [archive("libnewer"; system_deps = ["System"])]), "lib/libnewer.a").status == :success
+        end
+    end
+
     # Members built for another architecture are not skipped
     if Sys.isapple(target_platform)
         mktempdir() do prefix

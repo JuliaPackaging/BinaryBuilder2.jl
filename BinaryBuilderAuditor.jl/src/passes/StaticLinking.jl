@@ -219,6 +219,10 @@ function run_links(platform::AbstractPlatform, jobs::Vector{LinkJob})
     return with_cxx_csls(path_appending_merge(toolchain_env(toolchain, toolchain_prefix), base_env)) do env
         cc = env[string(first(toolchain.env_prefixes), "CC")]
         builtins = String(strip(read(setenv(`$(cc) -print-libgcc-file-name`, env), String)))
+        if Sys.isapple(platform)
+            # Clang links this file, but prints the name it uses on other platforms
+            builtins = joinpath(dirname(builtins), "libclang_rt.osx.a")
+        end
         builtins = isfile(builtins) ? builtins : nothing
         mktempdir() do out_dir
             map(enumerate(jobs)) do (i, job)
