@@ -579,13 +579,37 @@ function prune!(u::Universe)
     end
 end
 
+"""
+    target_julia_version(u::Universe, jll_paths::String...)
+
+Return the oldest Julia version that is supported by all JLLs in `u` and in `jll_paths`.
+Never returns a version older than the running Julia.
+"""
+function target_julia_version(u::Universe, jll_paths::String...)
+    # Skip JLLs whose files no longer exist, e.g. from a canceled build
+    dev_paths = filter(isdir, [joinpath(u.depot_path, "dev", name) for name in registered_jlls(u)])
+    julia_specs = map([dev_paths; jll_paths...]) do path
+        project = TOML.parsefile(joinpath(path, "Project.toml"))
+        return Pkg.Types.semver_spec(get(get(project, "compat", Dict()), "julia", "1"))
+    end
+    # Try the running Julia first, then the minimum version of each newer compat range
+    lower_bounds = [VersionNumber(range.lower.t...) for spec in julia_specs for range in spec.ranges]
+    candidates = [VERSION; sort(filter(>(VERSION), lower_bounds))]
+    idx = findfirst(v -> all(spec -> v ∈ spec, julia_specs), candidates)
+    if idx === nothing
+        throw(ArgumentError("No Julia version >= $(VERSION) is supported by all JLLs in universe $(u.depot_path)"))
+    end
+    return candidates[idx]
+end
+
 function dev_bb2_packages(uni::Universe)
+    julia_version = target_julia_version(uni)
     in_universe(uni) do env
-        Pkg.resolve(;io=devnull)
+        Pkg.resolve(;io=devnull, julia_version)
         # Add our version of LazyJLLWrappers, just in case someone wants to
         # load a JLL that they built locally, and they're depending on some
         # features that they've added to LazyJLLWrappers.
-        Pkg.develop(;path=joinpath(Base.pkgdir(LazyJLLWrappers)), io=devnull)
+        Pkg.develop(;path=joinpath(Base.pkgdir(LazyJLLWrappers)), io=devnull, julia_version)
     end
 end
 
@@ -1053,6 +1077,7 @@ function register_jll!(u::Universe, jll::JLLInfo; skip_artifact_export::Bool = f
         deploy_jll(jll_path, u.deploy_org, uni_branch_name, jll.name, tag_name, export_dir, verbose)
     end
 
+    julia_version = target_julia_version(u, jll_path)
     with_trace(meta, "bb2.pkg_develop_jll") do; in_universe(u) do env
         # Next, add that JLL to the universe's environment
         # Pkg refuses to develop a package that is in the running Julia's sysimage
@@ -1062,7 +1087,7 @@ function register_jll!(u::Universe, jll::JLLInfo; skip_artifact_export::Bool = f
         respect = Pkg.RESPECT_SYSIMAGE_VERSIONS[]
         Pkg.respect_sysimage_versions(false)
         try
-            Pkg.develop(;path=jll_path, io=verbose ? stdout : devnull)
+            Pkg.develop(;path=jll_path, io=verbose ? stdout : devnull, julia_version)
         finally
             Pkg.respect_sysimage_versions(respect)
         end
