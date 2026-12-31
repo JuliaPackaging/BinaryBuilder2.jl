@@ -143,15 +143,15 @@ function archive_problem(path::String)
 end
 
 """
-    link_args(job::LinkJob, platform, out; builtins = nothing)
+    link_args(job::LinkJob, platform, out; builtins = String[])
 
 Compiler driver arguments to link all of `job`'s archive into the dynamic library `out`,
-with nothing but the libraries `job` lists (plus `builtins`, and the MinGW runtime on
-Windows).  GCC's LTO plugin is not used, as other linkers have none.  The linker lists the
+with nothing but the libraries `job` lists (plus the archives `builtins`, and the MinGW
+runtime on Windows).  GCC's LTO plugin is not used, as other linkers have none.  The linker lists the
 files that it reads in `<out>.d`, see `linked_files()`.
 """
 function link_args(job::LinkJob, platform::AbstractPlatform, out::String;
-                   builtins::Union{Nothing,String} = nothing)
+                   builtins::Vector{String} = String[])
     libs = String[]
     for name in job.system_deps
         if Sys.iswindows(platform) && name in ("msvcrt", "ucrt")
@@ -169,9 +169,7 @@ function link_args(job::LinkJob, platform::AbstractPlatform, out::String;
         crt = get(tags(platform), "libc", "msvcrt")
         libs = String["-Wl,--start-group", libs..., "-lmingw32", "-lmingwex", "-lmoldname", "-l$(crt)", "-lkernel32", "-Wl,--end-group"]
     end
-    if builtins !== nothing
-        push!(libs, builtins)
-    end
+    append!(libs, builtins)
     if Sys.isapple(platform)
         # Warnings are fatal, as ld64 skips members built for another architecture with one
         return String["-dynamiclib", "-nodefaultlibs", "-fno-lto", "-o", out, "-Wl,-force_load,$(job.abs_path)", job.inputs...,
@@ -221,6 +219,27 @@ function files_outside(files::Vector{String}, roots::Vector{String})
 end
 
 """
+    compiler_builtins(cc::Cmd, platform, toolchain_prefix)
+
+The archives of the compilers' own support libraries (e.g. for 128-bit arithmetic), in link
+order.  Every link needs them, and no product lists them: any archive may hold code from
+either GCC or Clang, and only the platform decides which libraries serve both.
+"""
+function compiler_builtins(cc::Cmd, platform::AbstractPlatform, toolchain_prefix::String)
+    if !Sys.isapple(platform)
+        # On FreeBSD, this is the base system's, which is compiler-rt
+        return String[readchomp(`$(cc) -print-file-name=libgcc.a`)]
+    end
+    # Clang prints the name that compiler-rt has on other platforms, in the right directory
+    compiler_rt = joinpath(dirname(readchomp(`$(cc) -print-libgcc-file-name`)), "libclang_rt.osx.a")
+    # GCC's has functions for `__float128` that compiler-rt lacks.  Where both have a
+    # function, compiler-rt's follows the platform's calling convention.
+    libgcc = only(joinpath(root, "libgcc.a") for (root, _, files) in walkdir(toolchain_prefix; follow_symlinks = true)
+                                             if "libgcc.a" in files)
+    return String[compiler_rt, libgcc]
+end
+
+"""
     run_links(platform, jobs::Vector{LinkJob})
 
 Runs each link of `jobs` with the C toolchain for `platform`, in the toolchain's
@@ -231,12 +250,7 @@ function run_links(platform::AbstractPlatform, jobs::Vector{LinkJob})
     base_env = Dict{String,String}("PATH" => "/usr/bin:/bin", "HOME" => tempdir())
     return with_cxx_csls(path_appending_merge(toolchain_env(toolchain, toolchain_prefix), base_env)) do env
         cc = env[string(first(toolchain.env_prefixes), "CC")]
-        builtins = String(strip(read(setenv(`$(cc) -print-libgcc-file-name`, env), String)))
-        if Sys.isapple(platform)
-            # Clang links this file, but prints the name it uses on other platforms
-            builtins = joinpath(dirname(builtins), "libclang_rt.osx.a")
-        end
-        builtins = isfile(builtins) ? builtins : nothing
+        builtins = compiler_builtins(setenv(`$(cc)`, env), platform, toolchain_prefix)
         mktempdir() do out_dir
             map(enumerate(jobs)) do (i, job)
                 out = joinpath(out_dir, "trial_$(i).$(platform_dlext(platform))")

@@ -235,6 +235,23 @@ for target_platform in (Platform("x86_64", "linux"), Platform("aarch64", "macos"
         end
     end
 
+    # GCC's code links on every platform, with the functions that only `libgcc` has
+    if Sys.isapple(target_platform)
+        mktempdir() do prefix
+            libdir = joinpath(prefix, "lib")
+            mkpath(libdir)
+            write(joinpath(prefix, "quad.c"), "__float128 quad(__float128 a, __float128 b) { return a / b; }\n")
+            gcc = CToolchain(CrossPlatform(BBHostPlatform() => target_platform); vendor=:gcc, use_ccache=false)
+            with_toolchains([gcc]) do _, env
+                obj = joinpath(libdir, "quad.o")
+                run(setenv(`$(env["CC"]) -c -fPIC -o $(obj) $(joinpath(prefix, "quad.c"))`, env))
+                run(setenv(`$(env["AR"]) rcs $(joinpath(libdir, "libquad.a")) $(obj)`, env))
+                rm(obj)
+            end
+            @test outcome(audit(prefix, [archive("libquad")]), "lib/libquad.a").status == :success
+        end
+    end
+
     # Nothing is linked that the products do not list, except for the compiler's builtins
     # (here `__divti3`), which a shared library links statically, never listing them
     if Sys.islinux(target_platform)

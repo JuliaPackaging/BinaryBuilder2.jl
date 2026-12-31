@@ -120,6 +120,11 @@ function deployed_link_toolchain(platform::AbstractPlatform)
         return get!(_link_toolchains(), triplet(platform)) do
             toolchain = CToolchain(CrossPlatform(BBHostPlatform() => platform); use_ccache = false)
             srcs = toolchain_sources(toolchain)
+            if Sys.isapple(platform)
+                # For `compiler_builtins()`
+                with_libgcc = CToolchain(toolchain.platform; compiler_runtime = :libgcc, use_ccache = false)
+                append!(srcs, filter(jll -> jll.package.name == "GCC_crt_objects_jll", with_libgcc.deps))
+            end
             prepare(srcs)
             prefix = mktempdir()
             deploy(srcs, prefix)
