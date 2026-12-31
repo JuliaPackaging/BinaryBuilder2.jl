@@ -9,6 +9,28 @@ if !isdefined(@__MODULE__, :TestingUtils)
     include(joinpath(pkgdir(BinaryBuilder2), "test", "TestingUtils.jl"))
 end
 
+@testset "Include directory precedence" begin
+    meta = BuildMeta(; verbose=false, disabled_caches=["build"])
+    config = BuildConfig(
+        meta,
+        "include_precedence",
+        v"1.0.0",
+        AbstractSource[],
+        apply_spec_plan(spec_plan, native_linux, native_linux),
+        raw"""
+        mkdir -p ${includedir} own
+        echo '#define FROM_PREFIX' > ${includedir}/origin.h
+        echo '#define FROM_BUILD' > own/origin.h
+        echo '#include <origin.h>' > test.c
+
+        # The prefix is searched by default, but `-I` takes precedence over it
+        ${CC} -E -dM test.c | grep FROM_PREFIX
+        ${CC} -Iown -E -dM test.c | grep FROM_BUILD
+        """,
+    )
+    @test build!(config).status == :success
+end
+
 @testset "Multi-stage build test (low-level)" begin
     meta = BuildMeta(; verbose=true, disabled_caches=["build"])
     # First, build `libstring` from the BBToolchains testsuite
