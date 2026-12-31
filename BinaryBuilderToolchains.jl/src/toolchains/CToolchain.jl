@@ -1094,7 +1094,7 @@ function gcc_wrappers(toolchain::CToolchain, dir::String)
 
             # Older GCC versions need the syslibroot specified directly
             if gcc_version.major in (4, 5)
-                push!(flags, "-Wl,-syslibroot,$(toolchain_prefix)/$(gcc_target_triplet(p))")
+                append_flags(io, :PRE, "-Wl,-syslibroot,$(toolchain_prefix)/$(gcc_target_triplet(p))")
             end
         end
 
