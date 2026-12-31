@@ -16,6 +16,7 @@ include("JuliaLibstdcxxTests.jl")
 include("passes/RuntimeRequirementsTests.jl")
 include("passes/PackageChecksTests.jl")
 include("passes/FrameworkTests.jl")
+include("passes/StaticLinkingTests.jl")
 
 @testset "audit!" begin
     platform = CrossPlatform(BBHostPlatform() => HostPlatform())

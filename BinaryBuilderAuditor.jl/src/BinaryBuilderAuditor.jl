@@ -24,6 +24,7 @@ include("passes/StaticLibraries.jl")
 include("passes/Licenses.jl")
 include("passes/RuntimeRequirementChecks.jl")
 include("passes/PackageChecks.jl")
+include("passes/StaticLinking.jl")
 
 function audit!(prefix::String,
                 products::Vector{<:AbstractProduct},
