@@ -71,6 +71,37 @@ end
     end
 end
 
+@testset "Registering a JLL for a newer Julia" begin
+    function example_jll(name, julia_compat)
+        jll = include(joinpath(pkgdir(JLLGenerator), "contrib", "example_jllinfos", "HelloWorldC_jll.jl"))
+        jll = @set jll.name = name
+        jll = @set jll.julia_compat = julia_compat
+        return @set jll.builds = map(build -> (@set build.name = name), jll.builds)
+    end
+    next_julia = VersionNumber(VERSION.major, VERSION.minor + 1)
+    # Pkg can only resolve for a Julia version if it knows that version's stdlibs
+    if any(v -> Base.thisminor(v) == next_julia, first.(Pkg.Types.STDLIBS_BY_VERSION))
+        mktempdir() do dir
+            uni = Universe("bb2_newer_julia"; depot_path=dir)
+            @test BinaryBuilder2.target_julia_version(uni) == VERSION
+            register_jll!(uni, example_jll("HelloWorldC4", "$(next_julia.major).$(next_julia.minor)"); skip_artifact_export=true)
+            @test BinaryBuilder2.target_julia_version(uni) == next_julia
+
+            # Ensure that we can re-open the universe and register another JLL
+            uni = Universe("bb2_newer_julia"; depot_path=dir)
+            register_jll!(uni, example_jll("HelloWorldC5", "1.6"); skip_artifact_export=true)
+            @test issetequal(BinaryBuilder2.registered_jlls(uni), ["HelloWorldC4_jll", "HelloWorldC5_jll"])
+
+            # Ensure that the other JLL still loads on the running Julia
+            in_universe(uni) do env
+                @test success(run(addenv(`$(Base.julia_cmd()) --project=$(BinaryBuilder2.environment_path(uni)) -e "using Pkg; Pkg.instantiate(); using HelloWorldC5_jll, Test; @test success(hello_world())"`, env)))
+            end
+        end
+    else
+        @test_skip "standard libraries of Julia $(next_julia) are not known"
+    end
+end
+
 @testset "Registering a JLL in two universes" begin
     function example_jll(name, version)
         jll = include(joinpath(pkgdir(JLLGenerator), "contrib", "example_jllinfos", "HelloWorldC_jll.jl"))
