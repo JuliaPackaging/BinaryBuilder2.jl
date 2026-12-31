@@ -164,9 +164,10 @@ function link_args(job::LinkJob, platform::AbstractPlatform, out::String;
         end
     end
     if Sys.iswindows(platform)
-        # Every DLL needs the MinGW runtime, with the platform's C runtime
+        # Every DLL needs the MinGW runtime, with the platform's C runtime.  Its objects may
+        # need the system libraries listed too.
         crt = get(tags(platform), "libc", "msvcrt")
-        append!(libs, ["-Wl,--start-group", "-lmingw32", "-lmingwex", "-lmoldname", "-l$(crt)", "-lkernel32", "-Wl,--end-group"])
+        libs = String["-Wl,--start-group", libs..., "-lmingw32", "-lmingwex", "-lmoldname", "-l$(crt)", "-lkernel32", "-Wl,--end-group"]
     end
     if builtins !== nothing
         push!(libs, builtins)

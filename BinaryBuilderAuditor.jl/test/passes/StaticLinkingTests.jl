@@ -44,12 +44,15 @@ end
 
 @testset "Windows C runtimes" begin
     # The platform alone decides which C runtime a Windows link gets
-    job = LinkJob("lib/libz.a", "/p/lib/libz.a", String[], String[], ["kernel32", "msvcrt", "ucrt"], String[])
+    job = LinkJob("lib/libz.a", "/p/lib/libz.a", String[], String[], ["advapi32", "kernel32", "msvcrt", "ucrt"], String[])
     for (platform, crt, other) in ((Platform("x86_64", "windows"), "-lmsvcrt", "-lucrt"),
                                    (Platform("x86_64", "windows"; libc="ucrt"), "-lucrt", "-lmsvcrt"))
         args = link_args(job, platform, "/out/trial.dll")
         @test count(==(crt), args) == 1
         @test other ∉ args
+        # The MinGW runtime's own objects may need the listed libraries
+        group = args[findlast(==("-Wl,--start-group"), args):findlast(==("-Wl,--end-group"), args)]
+        @test "-ladvapi32" in group && "-lmingwex" in group
     end
 end
 
