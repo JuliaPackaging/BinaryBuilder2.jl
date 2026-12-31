@@ -877,7 +877,7 @@ where the compiler has been invoked to preprocess, compile without linking, act
 as an assembler, etc...
 """
 function link_flagmatch(f::Function, io::IO)
-    flagmatch(f, io, [!flag"-c", !flag"-E", !flag"-M", !flag"-fsyntax-only", !flag"-x assembler", !flag"-v"r])
+    flagmatch(f, io, [!flag"-c", !flag"-S", !flag"-E", !flag"-M", !flag"-MM", !flag"-fsyntax-only", !flag"-x assembler", !flag"-v"r])
 end
 
 
