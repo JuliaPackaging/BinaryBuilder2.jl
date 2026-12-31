@@ -160,6 +160,38 @@ end
         @test package_result.status == :success
     end
 
+    # Sanitizer platforms need a Julia version that supports strict tags
+    isdefined(Base.BinaryPlatforms, :strict_presence_tags) && @testset "linking to an exempt dependency" begin
+        plain = Platform("x86_64", "linux")
+        msan = Platform("x86_64", "linux"; sanitize="memory_retval")
+        exempt_meta = BuildMeta(; verbose=false)
+        function build(name, code, platform; libs = "", kwargs...)
+            lib = "lib" * lowercase(name)
+            build_tarballs(;
+                meta = exempt_meta,
+                src_name = name,
+                src_version = v"1.0.0",
+                sources = AbstractSource[],
+                script = """
+                mkdir -p \${shlibdir} \${prefix}/share/licenses/$(name)
+                echo "MIT" > \${prefix}/share/licenses/$(name)/LICENSE
+                echo '$(code)' > $(lib).c
+                \${CC} -shared -fPIC -o \${shlibdir}/$(lib).so $(lib).c -L\${shlibdir} $(libs)
+                """,
+                platforms = [platform],
+                products = [LibraryProduct(lib, Symbol(lib))],
+                kwargs...,
+            )
+            return only(collect_extractions(exempt_meta[name]))
+        end
+        build("ExemptDep", "int dep(void) { return 1; }", plain)
+        extraction = build("ExemptUser", "int dep(void); int user(void) { return dep(); }", msan;
+                           libs = "-lexemptdep",
+                           target_dependencies = [JLLSource("ExemptDep_jll"; exempt_from_strict_tags=true)])
+        @test extraction.status == :success
+        dep = only(only(extraction.jll_lib_products).deps)
+        @test (dep.mod, dep.varname) == (:ExemptDep_jll, :libexemptdep)
+    end
     @testset "Multi-stage build test (high-level)" begin
         meta = BuildMeta(;universe_name)
         run_build_tarballs(meta, joinpath(@__DIR__, "build_examples", "multi_stage_build.jl"))
