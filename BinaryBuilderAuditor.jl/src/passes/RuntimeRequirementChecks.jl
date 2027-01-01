@@ -62,11 +62,11 @@ function record_runtime_requirements!(result::AuditResult)
         end
 
         # Object files and static executables load no libraries
-        isdynamic(oh) || continue
-        for dl in DynamicLinks(oh)
-            major = libgfortran_major(path(dl))
+        loads_libraries(oh) || continue
+        for dep in dependency_names(oh)
+            major = libgfortran_major(dep)
             if major !== nothing && !haskey(gfortran, major)
-                gfortran[major] = RuntimeRequirement{Int}(major, rel_path, path(dl))
+                gfortran[major] = RuntimeRequirement{Int}(major, rel_path, dep)
             end
         end
 

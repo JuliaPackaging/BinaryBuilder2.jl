@@ -528,6 +528,50 @@ end
     end
 end
 
+@testset "re-exported and weak dylibs are relinked and found" begin
+    # Like GCC's `libgcc_s.1.dylib`, a stub that re-exports `libgcc_s.1.1.dylib`, recorded
+    # by its in-sandbox path as a library linked with `-install_name \$(libdir)/...` is.
+    target_platform = Platform("x86_64", "macos"; os_version=v"14")
+    toolchain = CToolchain(CrossPlatform(BBHostPlatform() => target_platform); use_ccache=false)
+    libplus_c_path = joinpath(dirname(@__DIR__), "source", "libplus.c")
+    libmult_c_path = joinpath(dirname(@__DIR__), "source", "libmult.c")
+
+    mktempdir() do prefix
+        prefix = realpath(prefix)
+        alias = "/workspace/destdir/target-$(triplet(target_platform))"
+        libdir = joinpath(prefix, "lib")
+        mkpath(libdir)
+        stub_path = joinpath(libdir, "libstub.1.dylib")
+        with_toolchains([toolchain]) do _, env
+            for name in ("libgcc_s.1.1", "libweak.1")
+                run(setenv(`$(env["CC"]) -o $(libdir)/$(name).dylib -shared $(libplus_c_path) -Wl,-install_name,$(alias)/lib/$(name).dylib`, env))
+            end
+            run(setenv(`$(env["CC"]) -o $(libdir)/libgone.1.dylib -shared $(libplus_c_path) -Wl,-install_name,@rpath/libgone.1.dylib`, env))
+            run(setenv(`$(env["CC"]) -o $(stub_path) -shared $(libmult_c_path) -Wl,-install_name,@rpath/libstub.1.dylib -Wl,-reexport_library,$(libdir)/libgcc_s.1.1.dylib -Wl,-weak_library,$(libdir)/libweak.1.dylib -Wl,-weak_library,$(libdir)/libgone.1.dylib`, env))
+        end
+        # A weak dependency that isn't shipped
+        rm(joinpath(libdir, "libgone.1.dylib"))
+        deps_of(p) = readmeta(ohs -> BinaryBuilderAuditor.dependency_names(only(ohs)), p)
+        # ObjectFile's `DynamicLinks` sees only `LC_LOAD_DYLIB`s
+        @test "$(alias)/lib/libweak.1.dylib" ∉ readmeta(ohs -> [path(dl) for dl in DynamicLinks(only(ohs))], stub_path)
+        @test deps_of(stub_path) ⊇ ["$(alias)/lib/libgcc_s.1.1.dylib", "$(alias)/lib/libweak.1.dylib"]
+        @test readmeta(ohs -> BinaryBuilderAuditor.dependency_names(only(ohs); weak=false), stub_path) ⊉ ["$(alias)/lib/libweak.1.dylib"]
+
+        scan = scan_files(prefix, target_platform, [LibraryProduct("lib/libstub", :libstub), LibraryProduct("lib/libgcc_s", :libgcc_s)])
+        result = AuditResult(scan)
+        ensure_sonames!(result)
+        relink_absolute_dependencies!(result; prefix_alias=alias)
+        resolve_dynamic_links!(result, AuditInfo())
+        rpaths_consistent!(result, AuditInfo())
+        @test success(result.pass_results)
+        @test sort(deps_of(stub_path)) == ["/usr/lib/libSystem.B.dylib", "@rpath/libgcc_s.1.1.dylib", "@rpath/libgone.1.dylib", "@rpath/libweak.1.dylib"]
+        @test readmeta(ohs -> rpaths(RPath(only(ohs))), stub_path) == ["@loader_path"]
+        # Weak dependencies are not required, so they aren't the JLL library's
+        libstub = only(p for p in result.jll_lib_products if p.varname == :libstub)
+        @test libstub.deps == [JLLLibraryDep(nothing, :libgcc_s)]
+    end
+end
+
 @testset "macOS libiconv is not a system library" begin
     # Packages get `libiconv.2.dylib` from Libiconv_jll.  A library that links the
     # system's (`/usr/lib/libiconv.2.dylib`) fails to resolve unless the build declares

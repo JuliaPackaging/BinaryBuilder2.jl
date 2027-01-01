@@ -324,12 +324,38 @@ function hardlinks(scan::ScanResult, rel_path::String)
                   if (scan.files[p].device, scan.files[p].inode) == (st.device, st.inode)])
 end
 
-# Used to denote that we've made a modification to a binary file.  Our `ObjectHandle`s
-# keep the file open and cache its headers, so the handles of every name of the file
-# must be re-read.
+"""
+    refresh!(scan::ScanResult, rel_path::String)
+
+Records that a tool has modified the binary object at `rel_path` (through one or
+more of its names); passes call it before they modify any other file.  Our
+`ObjectHandle`s keep the file open and cache its headers, so the handles of every
+name of the file are re-read.
+
+`install_name_tool` and `ldid` write the modified file to a new inode and rename it
+into place.  That splits the file from its other (hard-linked) names, which keep the
+old contents, so they are pointed at the modified file again.  The `lstat()` of
+every name is updated too: `hardlinks()` compares them, and the filesystem may give
+the freed inode to the next file a tool writes, which a stale `lstat()` would then
+make look like a hard link of this one.
+"""
 function refresh!(scan::ScanResult, rel_path::String)
     if rel_path ∈ keys(scan.binary_objects)
-        for p in hardlinks(scan, rel_path)
+        # Until now, `scan.files` holds the `lstat()` from before the modification
+        names = hardlinks(scan, rel_path)
+        abs_path = abspath(scan, rel_path)
+        old_st = scan.files[rel_path]
+        scan.files[rel_path] = lstat(abs_path)
+        for name in names
+            if name != rel_path
+                if (scan.files[rel_path].device, scan.files[rel_path].inode) != (old_st.device, old_st.inode)
+                    rm(abspath(scan, name))
+                    hardlink(abs_path, abspath(scan, name))
+                end
+                scan.files[name] = lstat(abspath(scan, name))
+            end
+        end
+        for p in names
             oh = get_object_handle(abspath(scan, p), scan.platform)
             if oh === nothing
                 delete!(scan.binary_objects, p)

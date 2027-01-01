@@ -47,19 +47,9 @@ function ensure_codesigned!(result::AuditResult)
         end
         push_result!(pass_results, "ensure_codesigned!", :success, rel_path, "Signed (ad-hoc)")
 
-        # `ldid` writes the signed file to a new inode and renames it into place, so
-        # point the file's other names at the signed file again.
-        old_st = scan.files[rel_path]
-        scan.files[rel_path] = lstat(abs_path)
-        for name in names
-            if name != rel_path && scan.files[rel_path].inode != old_st.inode
-                rm(abspath(scan, name))
-                hardlink(abs_path, abspath(scan, name))
-                scan.files[name] = lstat(abspath(scan, name))
-            end
-        end
-
-        # Signing rewrites the `__LINKEDIT` segment and the `LC_CODE_SIGNATURE` load command
+        # Signing rewrites the `__LINKEDIT` segment and the `LC_CODE_SIGNATURE` load
+        # command, and `ldid` writes the signed file to a new inode; `refresh!()` points
+        # the file's other names at it again.
         refresh!(scan, rel_path)
     end
 end

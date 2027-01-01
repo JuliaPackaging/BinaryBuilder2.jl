@@ -27,6 +27,7 @@ Base.@kwdef struct AuditConfig
     ensure_sonames::Bool = true
     relink_absolute_dependencies::Bool = true
     rpaths_consistent::Bool = true
+    install_names_match::Bool = true
     licenses_present::Bool = true
     check_runtime_requirements::Bool = true
 
