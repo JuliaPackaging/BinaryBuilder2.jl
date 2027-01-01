@@ -11,7 +11,6 @@ import TreeArchival
 using BinaryBuilderSources: atomic_write
 using Scratch, Pkg, Dates
 using gh_cli_jll
-import Sandbox: cleanup
 using Logging, LoggingExtras
 
 export Universe, in_universe
