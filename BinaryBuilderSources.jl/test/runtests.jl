@@ -1649,3 +1649,52 @@ end
         network_retry_delays[] = old_delays
     end
 end
+
+@testset "Component artifacts" begin
+    using BinaryBuilderSources: component_artifact_paths
+    using BinaryBuilderSources.JLLPrefixes: PkgSpec, with_depot_path
+    mktempdir() do depot
+        # A JLL with its static archives in a `Foo-static` auxiliary artifact, whose main
+        # artifact is the same for every platform
+        main_hash = Base.SHA1(repeat("1", 40))
+        pkg_dir = mktempdir()
+        artifacts_toml = joinpath(pkg_dir, "Artifacts.toml")
+        function make_build(name, platform, contents)
+            static_hash = with_depot_path(depot) do
+                Pkg.Artifacts.create_artifact() do dir
+                    mkpath(joinpath(dir, "lib"))
+                    write(joinpath(dir, "lib", "libfoo.a"), contents)
+                end
+            end
+            Pkg.Artifacts.bind_artifact!(artifacts_toml, name, main_hash; platform)
+            Pkg.Artifacts.bind_artifact!(artifacts_toml, "$(name)-static", static_hash; platform, lazy = true)
+            return Dict(
+                "name" => name,
+                "artifact" => Dict("treehash" => "sha1:$(main_hash)"),
+                "products" => [Dict("name" => "libfoo", "path" => "lib/libfoo.a", "component" => "static")],
+            )
+        end
+        platforms = [Platform("aarch64", "linux"), Platform("x86_64", "linux"), Platform("x86_64", "linux"; libc = "musl")]
+        builds = [
+            make_build("Foo-debug", platforms[1], "debug");
+            # Two platforms may also share their archives
+            [make_build("Foo", p, arch(p)) for p in platforms]
+        ]
+        open(io -> TOML.print(io, Dict("builds" => builds)), joinpath(pkg_dir, "JLL.toml"); write = true)
+
+        dep = PkgSpec(; name = "Foo_jll", path = pkg_dir)
+        for platform in platforms
+            meta = Pkg.Artifacts.artifact_meta("Foo", artifacts_toml; platform)
+            path = only(component_artifact_paths(dep, meta, depot))
+            @test startswith(path, joinpath(depot, "artifacts"))
+            @test read(joinpath(path, "lib", "libfoo.a"), String) == arch(platform)
+        end
+
+        # Only the build whose main artifact was installed counts
+        meta = Pkg.Artifacts.artifact_meta("Foo", artifacts_toml; platform = platforms[1])
+        @test isempty(component_artifact_paths(dep, merge(meta, Dict("git-tree-sha1" => repeat("2", 40))), depot))
+        # ... and a JLL without a `JLL.toml` has no components
+        rm(joinpath(pkg_dir, "JLL.toml"))
+        @test isempty(component_artifact_paths(dep, meta, depot))
+    end
+end

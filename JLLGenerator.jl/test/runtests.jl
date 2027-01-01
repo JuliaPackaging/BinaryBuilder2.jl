@@ -989,6 +989,22 @@ end
         JLLLibraryProduct(:libz, "lib/libz.so.2", [], []),
     ])
 
+    # An archive may live in an auxiliary artifact, which its entry names
+    split_jll = JLLInfo(; name = "CSL", version = v"1.0.0", builds = [
+        JLLBuildInfo(; src_version = v"1.0.0", platform = Platform("x86_64", "linux"),
+                     name = "CSL",
+                     artifact = JLLArtifactBinding(treehash = "0c6c284985577758b3a339c6215c9d4e3d71420e"),
+                     auxiliary_artifacts = Dict("static" => JLLArtifactBinding(treehash = "1c6c284985577758b3a339c6215c9d4e3d71420e")),
+                     products = [JLLStaticLibraryProduct(:libgfortran, "lib/gcc/libgfortran.a"; component = "static")],
+                     licenses = [mit_license]),
+    ])
+    d, new_jll = roundtrip_jll_through_toml(split_jll)
+    @test new_jll == split_jll
+    @test only(only(d["builds"])["products"])["component"] == "static"
+    @test !haskey(generate_toml_dict(sp), "component")
+    # ... and that artifact must exist
+    @test_throws ArgumentError make_jll([JLLStaticLibraryProduct(:libz, "lib/libz.a"; component = "static")])
+
     # A static library's dependency edges are held to the same coherence standard
     @test_throws ArgumentError make_jll([
         JLLStaticLibraryProduct(:libz, "lib/libz.a"; deps = [JLLLibraryDep(nothing, :nope)]),
