@@ -14,7 +14,8 @@ function resolve_dynamic_links!(result::AuditResult, info::AuditInfo; extra_syst
             if lib_soname === nothing && Sys.iswindows(scan.platform)
                 lib_soname = basename(rel_path)
             end
-            lib_deps = [path(dl) for dl in DynamicLinks(oh)]
+            # A weak dependency may be missing at runtime, so it needs no JLL dependency
+            lib_deps = dependency_names(oh; weak=false)
             return lib_soname, lib_deps
         end
 
@@ -127,7 +128,7 @@ function update_linkage!(result::AuditResult, rel_path::AbstractString,
         # `@rpath/libfoo.dylib`), and silently does nothing otherwise, so find
         # the full name and keep its directory when swapping in the new name.
         oh = scan.binary_objects[rel_path]
-        old_soname = only(path(dl) for dl in DynamicLinks(oh) if basename(path(dl)) == old_soname)
+        old_soname = only(dep for dep in dependency_names(oh) if basename(dep) == old_soname)
         if dirname(old_soname) != ""
             new_soname = string(dirname(old_soname), "/", new_soname)
         end
@@ -162,7 +163,8 @@ Build systems that link against a library by its full path (e.g. libtool-style
 builds that set `-install_name \$(libdir)/libfoo.dylib` on macOS) record that
 in-sandbox path, `/workspace/destdir/target-<triplet>/lib/libfoo.dylib`, in the
 dependent's load commands, where it cannot be found once the JLL is installed.
-Rewrite every absolute dependency path that points into the prefix (by its real
+Rewrite every absolute dependency path (of any kind, see [`dependency_names()`](@ref),
+e.g. the library that GCC's `libgcc_s.1.dylib` stub re-exports) that points into the prefix (by its real
 path or by `prefix_alias`, which also holds the dependency JLLs' libraries during
 the build) to `@rpath/<basename>` on macOS and to the bare `<basename>` on ELF
 platforms.  A macOS framework binary keeps its path from the bundle on, e.g.
@@ -191,10 +193,10 @@ function relink_absolute_dependencies!(result::AuditResult; prefix_alias::String
         local deps
         try
             oh = scan.binary_objects[rel_path]
-            if !isdynamic(oh)
+            if !loads_libraries(oh)
                 continue
             end
-            deps = [path(dl) for dl in DynamicLinks(oh)]
+            deps = dependency_names(oh)
         catch e
             push_result!(pass_results, "relink_absolute_dependencies!", :warn, rel_path, "Unable to read the object: $(sprint(showerror, e))")
             continue
@@ -263,11 +265,13 @@ function rpaths_consistent!(result::AuditResult, info::AuditInfo; prefix_alias::
         rel_path = first(names)
         oh = scan.binary_objects[rel_path]
 
-        local dynamic, dep_names, obj_rpaths
+        local dynamic, dep_names, required_names, obj_rpaths
         try
-            dynamic = isdynamic(oh)
+            dynamic = loads_libraries(oh)
             if dynamic
-                dep_names = [path(dl) for dl in DynamicLinks(oh)]
+                dep_names = dependency_names(oh)
+                # A weak dependency may be missing at runtime: find it if we can
+                required_names = dependency_names(oh; weak=false)
                 obj_rpaths = rpaths(RPath(oh))
             end
         catch e
@@ -292,7 +296,7 @@ function rpaths_consistent!(result::AuditResult, info::AuditInfo; prefix_alias::
             # a library we or a dependency ship (e.g. CompilerSupportLibraries_jll's
             # `libgcc_s.1.1.dylib`, which macOS also has) needs an RPATH even when it shares a
             # system library's name.
-            elseif !is_system_library(dep_soname, scan.platform) && !is_extra_system_library(dep_soname, extra_system_libraries)
+            elseif dep_name ∈ required_names && !is_system_library(dep_soname, scan.platform) && !is_extra_system_library(dep_soname, extra_system_libraries)
                 push_result!(pass_results, "rpaths_consistent!", :fail, rel_path, "Unable to resolve dependency '$(soname)'")
             end
         end

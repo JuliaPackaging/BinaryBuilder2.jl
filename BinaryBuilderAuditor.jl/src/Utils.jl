@@ -114,3 +114,52 @@ function with_writable(f::Function, path::String)
         end
     end
 end
+
+# The Mach-O load commands that name a dylib for the object to load.  ObjectFile reads only
+# `LC_LOAD_DYLIB` as one; the others come back as `MachOUnknownCmd`s.
+const MACHO_DEPENDENCY_CMDS = (
+    ObjectFile.MachO.LC_LOAD_DYLIB,
+    ObjectFile.MachO.LC_LOAD_WEAK_DYLIB,
+    ObjectFile.MachO.LC_REEXPORT_DYLIB,
+    ObjectFile.MachO.LC_LAZY_LOAD_DYLIB,
+    ObjectFile.MachO.LC_LOAD_UPWARD_DYLIB,
+)
+
+"""
+    dependency_names(oh::ObjectHandle; weak::Bool = true)
+
+Returns the names of the libraries that `oh` loads, as recorded in it, each once.  For a Mach-O
+object, these come from every load command that names a dylib to load: `LC_LOAD_DYLIB`,
+`LC_LOAD_WEAK_DYLIB`, `LC_REEXPORT_DYLIB` (e.g. the `libgcc_s.1.dylib` stub that
+re-exports `libgcc_s.1.1.dylib`), `LC_LAZY_LOAD_DYLIB` and `LC_LOAD_UPWARD_DYLIB`;
+`weak = false` leaves out the `LC_LOAD_WEAK_DYLIB` ones, which may be missing at runtime.
+"""
+dependency_names(oh::ObjectHandle; weak::Bool = true) = unique!(String[path(dl) for dl in DynamicLinks(oh)])
+function dependency_names(oh::ObjectFile.MachO.MachOHandle; weak::Bool = true)
+    lcs = ObjectFile.MachO.MachOLoadCmds(oh)
+    names = String[]
+    for idx in 1:length(lcs)
+        lc = lcs[idx]
+        cmd = lc.header.cmd & ~ObjectFile.MachO.LC_REQ_DYLD
+        if cmd ∉ MACHO_DEPENDENCY_CMDS || (!weak && cmd == ObjectFile.MachO.LC_LOAD_WEAK_DYLIB)
+            continue
+        end
+        if cmd == ObjectFile.MachO.LC_LOAD_DYLIB
+            push!(names, ObjectFile.MachO.dylib_name(lc))
+        else
+            # Read the command as ObjectFile reads an `LC_LOAD_DYLIB`: they share a layout
+            seek(oh, lc.position)
+            push!(names, ObjectFile.MachO.dylib_name(ObjectFile.MachO.MachOLoadCmd(oh, ObjectFile.MachO.MachOLoadDylibCmd{typeof(oh)}, lc.header)))
+        end
+    end
+    # ld64 may record a dylib twice, e.g. with both `LC_LOAD_DYLIB` and `LC_REEXPORT_DYLIB`
+    return unique!(names)
+end
+
+"""
+    loads_libraries(oh::ObjectHandle)
+
+Returns `true` if `oh` loads any library, see [`dependency_names()`](@ref).
+"""
+loads_libraries(oh::ObjectHandle) = isdynamic(oh)
+loads_libraries(oh::ObjectFile.MachO.MachOHandle) = !isempty(dependency_names(oh))
