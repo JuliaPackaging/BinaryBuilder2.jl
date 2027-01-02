@@ -1,5 +1,10 @@
 module LazyJLLWrappers
 
+# Each JLL runs the generator once, when it is precompiled, so compiling it costs more than it saves.
+if VERSION >= v"1.6.0"
+    @eval Base.Experimental.@compiler_options compile=min optimize=0 infer=false
+end
+
 export LazyArtifactDir, @generate_jll_from_toml
 using Libdl
 
